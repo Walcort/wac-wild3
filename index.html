@@ -1,0 +1,2840 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>WAC Wild — Ciclismo Salvaje & Rutas</title>
+  <meta name="description" content="Mapa interactivo con capas, planificador de rutas, GPS con pausa, pantalla bloqueada AMOLED, bitácora, video 3D sobre mapa real, paradas y mecánica visual offline." />
+  <meta name="theme-color" content="#0b1218" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="WAC Wild" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="./favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon-180.png" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0b1218;
+      --orange: #f97316;
+      --surface: #131c24;
+      --surface-2: #1c2834;
+      --glass: rgba(13, 20, 27, 0.90);
+      --border: rgba(148, 163, 184, 0.22);
+      --text: #f8fafc;
+      --muted: #a3b3c6;
+      --green: #22c55e;
+      --green-dark: #15803d;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --cyan: #38bdf8;
+      --radius: 16px;
+      --nav-h: 70px;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      font-size: 16px;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    /* VIEWS CONTAINER */
+    .app-shell {
+      position: relative;
+      width: 100%;
+      height: calc(100dvh - var(--nav-h));
+      overflow: hidden;
+    }
+    .view {
+      display: none;
+      width: 100%;
+      height: 100%;
+      overflow-y: auto;
+      padding: 18px 15px 34px;
+    }
+    .view.active { display: block; }
+    #view-gps {
+      padding: 0;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* FULLSCREEN MAP */
+    #map {
+      width: 100%;
+      height: 100%;
+      background: #0d131a;
+      z-index: 1;
+    }
+    .leaflet-control-attribution {
+      font-size: 10px !important;
+      background: rgba(11,18,24,0.7) !important;
+      color: #94a3b8 !important;
+    }
+    .leaflet-control-attribution a { color: #cbd5e1 !important; }
+
+    /* FLOATING TOP BRAND PILL ON MAP */
+    .map-top-bar {
+      position: absolute;
+      top: max(12px, env(safe-area-inset-top));
+      left: 12px;
+      right: 12px;
+      z-index: 500;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+    }
+    .brand-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      padding: 6px 14px 6px 6px;
+      border-radius: 999px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    }
+    .brand-pill img {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      object-fit: cover;
+      border: 1.5px solid rgba(34, 197, 94, 0.6);
+    }
+    .brand-pill strong { font-size: 1.05rem; letter-spacing: 0.03em; display: block; line-height: 1.1; }
+    .brand-pill span { font-size: 0.78rem; color: var(--green); font-weight: 700; display: block; }
+    .brand-pill span.paused { color: var(--amber); }
+
+    .top-pill-actions {
+      pointer-events: auto;
+      display: flex;
+      gap: 8px;
+    }
+
+    /* ROUTE PLANNER BAR OVER MAP */
+    .planner-bar {
+      position: absolute;
+      top: 76px;
+      left: 12px;
+      right: 68px;
+      z-index: 550;
+      background: rgba(15, 23, 32, 0.95);
+      border: 1.5px solid var(--orange);
+      border-radius: 16px;
+      padding: 12px 14px;
+      box-shadow: 0 10px 28px rgba(0,0,0,0.55);
+      display: none;
+    }
+    .planner-bar.open { display: block; }
+    .planner-bar-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+    .planner-bar strong { font-size: 0.96rem; color: #fdba74; }
+    .planner-km { font-size: 1.05rem; font-weight: 900; color: var(--green); }
+    .planner-hint { font-size: 0.84rem; color: var(--muted); margin-bottom: 10px; }
+    .planner-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    /* FLOATING MAP FABs */
+    .map-fabs {
+      position: absolute;
+      top: 78px;
+      right: 12px;
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .fab-circle {
+      width: 48px;
+      height: 48px;
+      border-radius: 50%;
+      background: var(--glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+    }
+    .fab-circle:active { transform: scale(0.94); }
+    .fab-circle.active { border-color: var(--green); color: var(--green); }
+    .fab-circle.lock-btn { border-color: rgba(249, 115, 22, 0.65); color: #fdba74; }
+
+    /* FLOATING LAYER POPOVER */
+    .layer-popover {
+      position: absolute;
+      top: 78px;
+      right: 68px;
+      z-index: 600;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px;
+      width: 230px;
+      box-shadow: 0 12px 34px rgba(0,0,0,0.6);
+      display: none;
+    }
+    .layer-popover.open { display: block; }
+    .layer-popover h4 {
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+      padding-left: 4px;
+    }
+    .layer-opt {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text);
+      padding: 11px 12px;
+      border-radius: 10px;
+      font-size: 0.96rem;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .layer-opt:hover { background: var(--surface-2); }
+    .layer-opt.active { background: rgba(34,197,94,0.16); border-color: rgba(34,197,94,0.45); color: var(--green); }
+
+    /* COLLAPSIBLE BOTTOM SHEET OVER MAP */
+    .bottom-sheet {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      z-index: 500;
+      background: var(--glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 8px 14px 14px;
+      box-shadow: 0 10px 34px rgba(0,0,0,0.55);
+    }
+    .sheet-handle-btn {
+      width: 100%;
+      background: transparent;
+      border: none;
+      padding: 5px 0 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .sheet-bar {
+      width: 46px;
+      height: 5px;
+      border-radius: 99px;
+      background: rgba(148, 163, 184, 0.5);
+    }
+    .sheet-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .s-metric {
+      background: rgba(11, 18, 24, 0.72);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px 5px;
+      text-align: center;
+    }
+    .s-metric .v { font-size: 1.32rem; font-weight: 800; color: var(--green); font-variant-numeric: tabular-nums; line-height: 1.15; }
+    .s-metric .l { font-size: 0.72rem; color: var(--muted); text-transform: uppercase; font-weight: 700; margin-top: 2px; }
+    .s-metric .sub { font-size: 0.68rem; color: #94a3b8; font-variant-numeric: tabular-nums; margin-top: 2px; }
+
+    .sheet-extra { display: block; }
+    .bottom-sheet.collapsed .sheet-extra { display: none; }
+
+    .guide-banner {
+      display: none;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: rgba(249, 115, 22, 0.14);
+      border: 1px solid rgba(249, 115, 22, 0.45);
+      border-radius: 10px;
+      padding: 7px 11px;
+      margin-bottom: 9px;
+      font-size: 0.84rem;
+      color: #fed7aa;
+    }
+    .guide-banner.open { display: flex; }
+
+    /* CUSTOM BIKE MARKER */
+    .bike-marker-wrap {
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+      background: #22c55e;
+      border: 3px solid #ffffff;
+      box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.35), 0 4px 12px rgba(0,0,0,0.5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #052e16;
+    }
+
+    /* PURE BLACK #000000 AMOLED BATTERY-SAVER LOCK SCREEN */
+    .lock-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 2500;
+      background: #000000;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: max(46px, env(safe-area-inset-top)) 24px max(42px, env(safe-area-inset-bottom));
+      text-align: center;
+    }
+    .lock-overlay.open { display: flex; }
+    .lock-top {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+    }
+    .lock-status-txt {
+      font-size: 0.9rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #22c55e;
+    }
+    .lock-status-txt.paused { color: #f59e0b; }
+    .lock-amoled-note {
+      font-size: 0.78rem;
+      color: #52525b;
+      font-weight: 600;
+    }
+    .lock-stats {
+      width: 100%;
+      max-width: 360px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 22px 14px;
+      background: #000000;
+    }
+    .lock-stat-big {
+      grid-column: span 2;
+      background: #000000;
+      padding: 6px 0;
+    }
+    .lock-stat-big .v {
+      font-size: 4rem;
+      font-weight: 900;
+      color: #22c55e;
+      font-variant-numeric: tabular-nums;
+      line-height: 1;
+    }
+    .lock-stat-big .l {
+      font-size: 0.9rem;
+      color: #71717a;
+      font-weight: 700;
+      margin-top: 6px;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+    }
+    .lock-stat-sm {
+      background: #000000;
+      padding: 4px 0;
+    }
+    .lock-stat-sm .v {
+      font-size: 1.75rem;
+      font-weight: 800;
+      color: #d4d4d8;
+      font-variant-numeric: tabular-nums;
+    }
+    .lock-stat-sm .l {
+      font-size: 0.78rem;
+      color: #71717a;
+      font-weight: 700;
+      margin-top: 3px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+
+    .slider-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 330px;
+      height: 60px;
+      border-radius: 999px;
+      background: #000000;
+      border: 1.5px solid #27272a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .slider-hint {
+      position: absolute;
+      pointer-events: none;
+      font-size: 0.94rem;
+      font-weight: 700;
+      color: #71717a;
+      letter-spacing: 0.02em;
+    }
+    input[type="range"].unlock-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 100%;
+      background: transparent;
+      border: none;
+      padding: 0 5px;
+      margin: 0;
+      position: relative;
+      z-index: 2;
+    }
+    input[type="range"].unlock-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 50px;
+      height: 50px;
+      border-radius: 50%;
+      background: #16a34a;
+      border: 2px solid #86efac;
+      cursor: pointer;
+    }
+
+    /* COMMON UI */
+    .page-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .page-head h2 { font-size: 1.42rem; font-weight: 800; }
+
+    /* SEGMENTED TABS IN SALIDAS */
+    .seg-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 5px;
+      margin-bottom: 14px;
+    }
+    .seg-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 10px 8px;
+      border-radius: 10px;
+      font-size: 0.95rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .seg-btn.active {
+      background: var(--green);
+      color: #052e16;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 17px;
+      margin-bottom: 14px;
+    }
+    .card.sponsor {
+      border-color: rgba(245, 158, 11, 0.6);
+      box-shadow: 0 0 0 1px rgba(245, 158, 11, 0.25);
+    }
+    .card.planned {
+      border-color: rgba(249, 115, 22, 0.45);
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      border: none;
+      border-radius: 12px;
+      padding: 13px 15px;
+      font-size: 0.98rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-green { background: var(--green); color: #052e16; }
+    .btn-red { background: var(--red); color: #fff; }
+    .btn-amber { background: var(--amber); color: #1c1917; }
+    .btn-orange { background: var(--orange); color: #fff; }
+    .btn-dark { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+    .btn-sm { padding: 9px 13px; font-size: 0.88rem; border-radius: 10px; }
+
+    .poi-row {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 3px;
+      margin-top: 11px;
+      scrollbar-width: none;
+    }
+    .poi-row::-webkit-scrollbar { display: none; }
+    .chip {
+      flex-shrink: 0;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 13px;
+      border-radius: 999px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active, .chip:hover { border-color: var(--green); color: var(--green); }
+    .chip.plan-chip { border-color: rgba(249, 115, 22, 0.55); color: #fdba74; }
+
+    .tag {
+      display: inline-block;
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: #cbd5e1;
+      border: 1px solid var(--border);
+      margin: 3px 5px 3px 0;
+    }
+    .tag-green { background: rgba(34,197,94,0.16); color: #86efac; border-color: rgba(34,197,94,0.4); }
+    .tag-gold { background: rgba(245,158,11,0.18); color: #fcd34d; border-color: rgba(245,158,11,0.48); }
+    .tag-orange { background: rgba(249,115,22,0.18); color: #fdba74; border-color: rgba(249,115,22,0.48); }
+
+    label.fl {
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #cbd5e1;
+      margin-bottom: 6px;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 11px;
+      border: 1px solid rgba(148, 163, 184, 0.3);
+      background: #0b1218;
+      color: #fff;
+      font-size: 1.04rem;
+      font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--green); }
+
+    /* MECANICA CON DIAGRAMAS SVG */
+    details.mech-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin-bottom: 12px;
+      overflow: hidden;
+    }
+    details.mech-item summary {
+      padding: 15px 16px;
+      font-weight: 700;
+      font-size: 1.04rem;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+    }
+    details.mech-item summary::-webkit-details-marker { display: none; }
+    .mech-body {
+      padding: 14px 16px 16px;
+      border-top: 1px solid var(--border);
+      font-size: 0.98rem;
+      line-height: 1.55;
+      color: #dbe4ee;
+    }
+    .mech-diagram {
+      background: #0b1218;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+    }
+    .mech-diagram svg {
+      width: 100%;
+      max-width: 280px;
+      height: auto;
+      display: block;
+    }
+    .mech-tools {
+      font-size: 0.88rem;
+      color: #fdba74;
+      background: rgba(249, 115, 22, 0.10);
+      border: 1px solid rgba(249, 115, 22, 0.3);
+      border-radius: 9px;
+      padding: 7px 10px;
+      margin-bottom: 10px;
+      font-weight: 600;
+    }
+    .mech-body ol { padding-left: 20px; }
+    .mech-body li { margin-bottom: 8px; }
+
+    .psi-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.94rem;
+      margin-top: 6px;
+    }
+    .psi-table th, .psi-table td {
+      text-align: left;
+      padding: 9px 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .psi-table th { color: var(--green); font-size: 0.84rem; text-transform: uppercase; }
+
+    .check-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 11px 0;
+      border-bottom: 1px solid var(--border);
+      font-size: 1rem;
+    }
+    .check-item:last-child { border-bottom: none; }
+    .check-item input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--green); flex-shrink: 0; }
+    .check-item.done span { text-decoration: line-through; color: var(--muted); }
+
+    /* BOTTOM NAVIGATION */
+    .bottom-nav {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      height: var(--nav-h);
+      background: #0d1218;
+      border-top: 1px solid var(--border);
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      z-index: 800;
+      padding-bottom: env(safe-area-inset-bottom);
+    }
+    .nav-btn {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 0.74rem;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      cursor: pointer;
+      padding: 0 2px;
+    }
+    .nav-btn svg { width: 24px; height: 24px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .nav-btn.active { color: var(--green); }
+
+    /* MODAL */
+    .modal-bg {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.84);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      z-index: 1200;
+    }
+    .modal-bg.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      max-width: 520px;
+      width: 100%;
+      max-height: 94vh;
+      overflow-y: auto;
+      padding: 18px;
+    }
+    .modal-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-head h3 { font-size: 1.22rem; font-weight: 800; }
+
+    /* SPEED & MUSIC SELECTOR PILLS IN VIDEO MODAL */
+    .dur-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 6px;
+    }
+    .dur-btn {
+      background: var(--surface-2);
+      border: 1.5px solid var(--border);
+      color: var(--text);
+      padding: 9px 4px;
+      border-radius: 10px;
+      font-size: 0.88rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+    .dur-btn.active {
+      border-color: var(--green);
+      background: rgba(34, 197, 94, 0.16);
+      color: var(--green);
+    }
+    .music-apps-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .music-app-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 8px 6px;
+      border-radius: 10px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .music-app-btn.active {
+      border-color: var(--green);
+      background: rgba(34, 197, 94, 0.14);
+    }
+
+    .toast {
+      position: fixed;
+      top: 76px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--green);
+      color: #052e16;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 0.92rem;
+      font-weight: 800;
+      display: none;
+      z-index: 2600;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      white-space: nowrap;
+    }
+    .toast.show { display: block; }
+  </style>
+</head>
+<body>
+
+  <div class="app-shell">
+    <!-- TAB 1: MAP-FIRST GPS + PLANIFICADOR -->
+    <section id="view-gps" class="view active">
+      <div id="map"></div>
+
+      <!-- Top Floating Brand -->
+      <div class="map-top-bar">
+        <div class="brand-pill">
+          <img src="./icon-192.png" alt="WAC Wild" />
+          <div>
+            <strong>WAC WILD</strong>
+            <span id="gps-badge-text">Listo para rodar</span>
+          </div>
+        </div>
+        <div class="top-pill-actions">
+          <button class="fab-circle" id="btn-install" style="display:none; width:auto; padding:0 14px; border-radius:999px; font-size:0.86rem; font-weight:800; background:var(--green); color:#052e16; border:none;">Instalar</button>
+        </div>
+      </div>
+
+      <!-- Route Planner Floating Bar -->
+      <div class="planner-bar" id="planner-bar">
+        <div class="planner-bar-top">
+          <strong>Planificar Ruta</strong>
+          <span class="planner-km" id="plan-km-live">0.00 km (0 pts)</span>
+        </div>
+        <p class="planner-hint">Tocá puntos en el mapa para trazar tu recorrido futuro.</p>
+        <div class="planner-actions">
+          <button class="btn btn-dark btn-sm" id="btn-plan-undo">Deshacer</button>
+          <button class="btn btn-dark btn-sm" id="btn-plan-clear">Limpiar</button>
+          <button class="btn btn-green btn-sm" id="btn-plan-save">Guardar Plan</button>
+          <button class="btn btn-dark btn-sm" id="btn-plan-close" style="color:#fca5a5;">Salir</button>
+        </div>
+      </div>
+
+      <!-- Right Floating Map Controls -->
+      <div class="map-fabs">
+        <button class="fab-circle" id="btn-layers" title="Capas de mapa">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+        </button>
+        <button class="fab-circle" id="btn-center-gps" title="Centrar en mi ubicación">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+        </button>
+        <button class="fab-circle active" id="btn-wakelock-toggle" title="Mantener pantalla activa">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/></svg>
+        </button>
+        <button class="fab-circle lock-btn" id="btn-lock-screen" title="Bloqueo AMOLED (ahorro batería)">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+        </button>
+      </div>
+
+      <!-- Layer Selector Popover -->
+      <div class="layer-popover" id="layer-popover">
+        <h4>Capas del Mapa</h4>
+        <button class="layer-opt active" data-layer="osm"><span>Calles y Rutas (OSM)</span><span>●</span></button>
+        <button class="layer-opt" data-layer="sat"><span>Satélite (Esri)</span><span></span></button>
+        <button class="layer-opt" data-layer="topo"><span>Relieve (OpenTopoMap)</span><span></span></button>
+        <button class="layer-opt" data-layer="dark"><span>Modo Oscuro</span><span></span></button>
+      </div>
+
+      <!-- Collapsible Bottom Sheet -->
+      <div class="bottom-sheet" id="bottom-sheet">
+        <button class="sheet-handle-btn" id="btn-toggle-sheet" title="Expandir / Minimizar panel">
+          <div class="sheet-bar"></div>
+        </button>
+
+        <div class="guide-banner" id="guide-banner">
+          <span id="guide-banner-text">Siguiendo ruta planificada</span>
+          <button class="btn btn-dark btn-sm" id="btn-clear-guide" style="padding:4px 9px; font-size:0.78rem;">Quitar</button>
+        </div>
+
+        <div class="sheet-stats">
+          <div class="s-metric">
+            <div class="v" id="gps-km">0.00</div>
+            <div class="l">Km</div>
+          </div>
+          <div class="s-metric">
+            <div class="v" id="gps-time-mov">00:00:00</div>
+            <div class="l">Grabado</div>
+            <div class="sub" id="gps-time-tot">Total 00:00:00</div>
+          </div>
+          <div class="s-metric">
+            <div class="v" id="gps-spd">0.0</div>
+            <div class="l">Km/h</div>
+          </div>
+        </div>
+
+        <div class="sheet-extra">
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <button class="btn btn-green" id="btn-start-pause">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+              Iniciar
+            </button>
+            <button class="btn btn-red" id="btn-stop-gps" disabled style="opacity:0.45;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>
+              Finalizar
+            </button>
+          </div>
+
+          <div class="poi-row">
+            <button class="chip plan-chip" id="btn-open-planner">Planificar Ruta</button>
+            <button class="chip" onclick="addLivePOI('Parrilla / Comida')">+ Parrilla</button>
+            <button class="chip" onclick="addLivePOI('Agua / Sombra')">+ Agua</button>
+            <button class="chip" onclick="addLivePOI('Almacén / Comercio')">+ Comercio</button>
+            <button class="chip" onclick="addLivePOI('Foto / Paisaje')">+ Foto</button>
+            <label class="chip" style="cursor:pointer;">
+              Importar GPX
+              <input type="file" id="input-gpx" accept=".gpx,application/gpx+xml" hidden />
+            </label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BITÁCORA DE SALIDAS + RUTAS PLANIFICADAS -->
+    <section id="view-salidas" class="view">
+      <div class="page-head">
+        <div>
+          <h2>Salidas</h2>
+          <div id="total-summary" style="font-size:0.94rem; color:var(--green); font-weight:700;">0 salidas · 0.0 km</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-dark btn-sm" id="btn-backup">Backup</button>
+          <button class="btn btn-green btn-sm" id="btn-new-manual">+ Manual</button>
+        </div>
+      </div>
+
+      <div class="seg-tabs">
+        <button class="seg-btn active" id="seg-done" data-seg="done">Realizadas (0)</button>
+        <button class="seg-btn" id="seg-planned" data-seg="planned">Por Realizar (0)</button>
+      </div>
+
+      <div id="rides-list"></div>
+      <div id="plans-list" style="display:none;"></div>
+    </section>
+
+    <!-- TAB 3: PARADAS Y COMERCIOS -->
+    <section id="view-paradas" class="view">
+      <div class="page-head">
+        <h2>Paradas y Comercios</h2>
+        <button class="btn btn-green btn-sm" id="btn-new-spot">+ Lugar</button>
+      </div>
+      <div class="card" style="padding:14px;">
+        <input type="text" id="spot-search" placeholder="Buscar parrilla, almacén, bicicletería, zona..." />
+        <div class="poi-row" id="spot-filters"></div>
+      </div>
+      <div id="spots-list"></div>
+    </section>
+
+    <!-- TAB 4: MECÁNICA EN RUTA -->
+    <section id="view-mecanica" class="view">
+      <div class="page-head">
+        <h2>Mecánica en Ruta</h2>
+      </div>
+      <div class="card" style="padding:14px;">
+        <input type="text" id="mech-search" placeholder="Buscar: cadena, tubeless, rajadura, disco, stem, rayo..." />
+      </div>
+      <div id="mech-list"></div>
+
+      <div class="card" style="margin-top:16px;">
+        <strong style="font-size:1.08rem; display:block; margin-bottom:6px;">Presión Orientativa de Cubiertas (PSI)</strong>
+        <p style="font-size:0.86rem; color:var(--muted); margin-bottom:8px;">Referencia para ciclista de 70–85 kg (bajar 3–5 PSI en barro o arena).</p>
+        <table class="psi-table">
+          <thead><tr><th>Bici / Cubierta</th><th>Con Cámara</th><th>Tubeless</th></tr></thead>
+          <tbody>
+            <tr><td>MTB 29" (2.1 – 2.25)</td><td>32 – 38 PSI</td><td>24 – 30 PSI</td></tr>
+            <tr><td>MTB 26" / 27.5"</td><td>35 – 42 PSI</td><td>26 – 32 PSI</td></tr>
+            <tr><td>Gravel (38 – 45 mm)</td><td>40 – 50 PSI</td><td>32 – 42 PSI</td></tr>
+            <tr><td>Ruta / Urbana (25 – 28 mm)</td><td>85 – 100 PSI</td><td>70 – 85 PSI</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card" style="margin-top:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <strong style="font-size:1.08rem;">Checklist Pre-Salida</strong>
+          <button class="btn btn-dark btn-sm" id="btn-reset-chk">Reiniciar</button>
+        </div>
+        <div id="checklist-box"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: PROYECTO, AUTOR Y CONTACTO -->
+    <section id="view-autor" class="view">
+      <div class="page-head">
+        <h2>Proyecto & Autor</h2>
+        <span class="tag tag-green">v2.6 PWA</span>
+      </div>
+
+      <div class="card" style="text-align:center; padding:22px 16px;">
+        <img src="./icon-192.png" alt="WAC Wild" style="width:86px; height:86px; border-radius:20px; border:2px solid rgba(34,197,94,0.65); margin-bottom:12px; box-shadow:0 8px 22px rgba(0,0,0,0.45);" />
+        <h3 style="font-size:1.35rem; font-weight:900; letter-spacing:0.02em; margin-bottom:4px;">WAC WILD — Ciclismo Salvaje & Rutas</h3>
+        <div style="font-size:0.95rem; color:var(--green); font-weight:700;">Creada por Walter Alberto Corti</div>
+        <div style="font-size:0.84rem; color:var(--muted); margin-top:3px;">Plátanos, Berazategui · Provincia de Buenos Aires, Argentina</div>
+      </div>
+
+      <div class="card">
+        <strong style="font-size:1.08rem; color:#fdba74; display:block; margin-bottom:8px;">¿Por qué nació WAC Wild?</strong>
+        <p style="font-size:0.97rem; line-height:1.6; color:#e2e8f0; margin-bottom:10px;">
+          Esta aplicación nació de mis propias salidas en bicicleta por caminos rurales, senderos de tierra, barro y rutas de la zona sur del Gran Buenos Aires, pedaleando junto a mi grupo <strong>Ruedas Salvajes</strong> a bordo de mi MTB <strong>Raleigh Mojave 4.5</strong>.
+        </p>
+        <p style="font-size:0.97rem; line-height:1.6; color:#e2e8f0; margin-bottom:10px;">
+          Al salir a rodar lejos de casa, noté que necesitaba resolver en una sola herramienta liviana y que funcione incluso sin buena señal todo lo que importa en una salida real:
+        </p>
+        <ul style="padding-left:20px; font-size:0.95rem; line-height:1.6; color:#cbd5e1;">
+          <li style="margin-bottom:6px;"><strong>Cuidar la batería del celular:</strong> por eso incorporé el bloqueo en negro puro AMOLED (#000000) y la pausa inteligente que no suma metros falsos al frenar.</li>
+          <li style="margin-bottom:6px;"><strong>Planificar y compartir salidas:</strong> trazar recorridos futuros sobre el mapa, exportar o importar archivos <code>.gpx</code> y generar videos 3D sobre el mapa real para compartir con el grupo.</li>
+          <li style="margin-bottom:6px;"><strong>Paradas reales de cicloturismo:</strong> agendar lugares con sombra, agua, almacenes de campo y fogones o parrillas para cerrar la rodada con un buen asado.</li>
+          <li><strong>Auxilio mecánico offline:</strong> tener a mano guías visuales paso a paso y presiones orientativas para salir del paso en el medio del campo.</li>
+        </ul>
+      </div>
+
+      <div class="card" style="border-color: rgba(34, 197, 94, 0.45);">
+        <strong style="font-size:1.08rem; color:var(--green); display:block; margin-bottom:6px;">Sugerencias y Reporte de Errores</strong>
+        <p style="font-size:0.94rem; line-height:1.55; color:#cbd5e1; margin-bottom:14px;">
+          ¿Encontraste algún detalle para mejorar, tenés una idea nueva o querés reportar un error en tu teléfono? Escribime directo por correo:
+        </p>
+        <div style="display:flex; flex-direction:column; gap:9px;">
+          <a class="btn btn-green" href="mailto:waltercorti@gmail.com?subject=WAC%20Wild%20-%20Sugerencia%20o%20Reporte%20de%20Error&body=Hola%20Walter%2C%0A%0ATe%20escribo%20desde%20la%20app%20WAC%20Wild%20para%20compartir%20lo%20siguiente%3A%0A%0A-%20Tipo%20(Sugerencia%20%2F%20Error)%3A%20%0A-%20Celular%20%2F%20Navegador%3A%20%0A-%20Detalle%3A%20%0A">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>
+            Enviar Sugerencia / Error por Email
+          </a>
+          <button type="button" class="btn btn-dark btn-sm" onclick="navigator.clipboard && navigator.clipboard.writeText('waltercorti@gmail.com'); showToast('Email copiado: waltercorti@gmail.com');">
+            Copiar dirección: waltercorti@gmail.com
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- PURE BLACK AMOLED SLIDE-TO-UNLOCK LOCK SCREEN -->
+  <div class="lock-overlay" id="lock-overlay">
+    <div class="lock-top">
+      <div class="lock-status-txt" id="lock-status-txt">● GRABANDO EN RUTA</div>
+      <div class="lock-amoled-note">Modo Negro AMOLED · Ahorro de batería</div>
+    </div>
+
+    <div class="lock-stats">
+      <div class="lock-stat-big">
+        <div class="v" id="lock-km">0.00</div>
+        <div class="l">Kilómetros</div>
+      </div>
+      <div class="lock-stat-sm">
+        <div class="v" id="lock-time-mov">00:00:00</div>
+        <div class="l">Grabado</div>
+      </div>
+      <div class="lock-stat-sm">
+        <div class="v" id="lock-time-tot">00:00:00</div>
+        <div class="l">Total</div>
+      </div>
+      <div class="lock-stat-big" style="padding-top:0;">
+        <div class="v" id="lock-spd" style="font-size:2.2rem; color:#d4d4d8;">0.0</div>
+        <div class="l">Km/h</div>
+      </div>
+    </div>
+
+    <div style="width:100%; display:flex; flex-direction:column; align-items:center; gap:10px;">
+      <div class="slider-wrap">
+        <span class="slider-hint">Deslizá para desbloquear →</span>
+        <input type="range" min="0" max="100" value="0" id="unlock-slider" class="unlock-slider" />
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM NAVIGATION -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-view="gps">
+      <svg viewBox="0 0 24 24"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>
+      <span>Mapa</span>
+    </button>
+    <button class="nav-btn" data-view="salidas">
+      <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span>Salidas</span>
+    </button>
+    <button class="nav-btn" data-view="paradas">
+      <svg viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>
+      <span>Paradas</span>
+    </button>
+    <button class="nav-btn" data-view="mecanica">
+      <svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+      <span>Mecánica</span>
+    </button>
+    <button class="nav-btn" data-view="autor">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+      <span>Autor</span>
+    </button>
+  </nav>
+
+  <!-- MODAL: GUARDAR SALIDA REALIZADA -->
+  <div class="modal-bg" id="modal-save-ride">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Guardar Salida</h3>
+        <button class="btn btn-dark btn-sm" onclick="closeModal('modal-save-ride')">✕</button>
+      </div>
+      <form id="form-ride" style="display:flex; flex-direction:column; gap:12px;">
+        <div><label class="fl">Nombre de la salida *</label><input type="text" id="r-title" required placeholder="Ej: Parque Pereyra + Asado" /></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div><label class="fl">Fecha</label><input type="date" id="r-date" /></div>
+          <div><label class="fl">Distancia (km)</label><input type="number" step="0.01" id="r-km" /></div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div><label class="fl">Tiempo Grabado</label><input type="text" id="r-dur-mov" placeholder="00:00:00" /></div>
+          <div><label class="fl">Tiempo Total</label><input type="text" id="r-dur-tot" placeholder="00:00:00" /></div>
+        </div>
+        <div>
+          <label class="fl">Terreno</label>
+          <select id="r-terrain">
+            <option>Mixto (Tierra / Asfalto)</option>
+            <option>Tierra / Rural</option>
+            <option>Ripio / Grava</option>
+            <option>Sendero / Barro</option>
+            <option>Asfalto / Ruta</option>
+            <option>Montaña / Piedra</option>
+          </select>
+        </div>
+        <div>
+          <label class="fl">Dificultad</label>
+          <select id="r-diff">
+            <option>Paseo / Familiar</option>
+            <option selected>Fácil / Recreativa</option>
+            <option>Moderada / Intermedia</option>
+            <option>Exigente / Física</option>
+            <option>Técnica / MTB</option>
+            <option>Extrema / Salvaje</option>
+          </select>
+        </div>
+        <div><label class="fl">Paradas / Parrilla / Comercio</label><input type="text" id="r-stop" placeholder="Ej: Sector Fogones / Almacén Rural" /></div>
+        <div><label class="fl">Notas del recorrido</label><textarea id="r-desc" rows="3"></textarea></div>
+        <button type="submit" class="btn btn-green">Guardar en Bitácora</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: GUARDAR RUTA PLANIFICADA -->
+  <div class="modal-bg" id="modal-save-plan">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Guardar Ruta Planificada</h3>
+        <button class="btn btn-dark btn-sm" onclick="closeModal('modal-save-plan')">✕</button>
+      </div>
+      <form id="form-plan" style="display:flex; flex-direction:column; gap:12px;">
+        <div><label class="fl">Nombre de la ruta *</label><input type="text" id="p-title" required placeholder="Ej: Travesía a Brandsen por tierra" /></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+          <div><label class="fl">Distancia estimada (km)</label><input type="number" step="0.01" id="p-km" /></div>
+          <div><label class="fl">Fecha tentativa</label><input type="date" id="p-date" /></div>
+        </div>
+        <div>
+          <label class="fl">Terreno estimado</label>
+          <select id="p-terrain">
+            <option>Mixto (Tierra / Asfalto)</option>
+            <option>Tierra / Rural</option>
+            <option>Ripio / Grava</option>
+            <option>Sendero / Barro</option>
+            <option>Asfalto / Ruta</option>
+            <option>Montaña / Piedra</option>
+          </select>
+        </div>
+        <div>
+          <label class="fl">Dificultad estimada</label>
+          <select id="p-diff">
+            <option>Paseo / Familiar</option>
+            <option selected>Fácil / Recreativa</option>
+            <option>Moderada / Intermedia</option>
+            <option>Exigente / Física</option>
+            <option>Técnica / MTB</option>
+            <option>Extrema / Salvaje</option>
+          </select>
+        </div>
+        <div><label class="fl">Paradas previstas / Notas</label><textarea id="p-notes" rows="3" placeholder="Dónde cargar agua, parrilla objetivo, horario de salida..."></textarea></div>
+        <button type="submit" class="btn btn-orange">Guardar en "Por Realizar"</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: VIDEO 3D SOBRE MAPA REAL + VELOCIDAD + MÚSICA / PLATAFORMAS -->
+  <div class="modal-bg" id="modal-share">
+    <div class="modal" style="text-align:center; padding:14px;">
+      <div class="modal-head">
+        <h3>Video 3D en Mapa Real (9:16)</h3>
+        <button class="btn btn-dark btn-sm" onclick="closeModal('modal-share')">✕</button>
+      </div>
+      <canvas id="share-canvas" width="540" height="960" style="width:100%; max-width:340px; border-radius:16px; border:1px solid var(--border); background:#0b1218;"></canvas>
+
+      <!-- Duración / Velocidad constante -->
+      <div style="text-align:left; margin-top:12px; background:#0b1218; border:1px solid var(--border); border-radius:12px; padding:10px 12px;">
+        <label class="fl" style="margin-bottom:6px;">Velocidad / Duración constante del recorrido</label>
+        <div class="dur-grid" id="video-dur-options">
+          <button type="button" class="dur-btn" data-sec="6">6s<br><span style="font-size:0.72rem;color:var(--muted);">Rápido</span></button>
+          <button type="button" class="dur-btn active" data-sec="12">12s<br><span style="font-size:0.72rem;color:var(--muted);">Normal</span></button>
+          <button type="button" class="dur-btn" data-sec="20">20s<br><span style="font-size:0.72rem;color:var(--muted);">Detalle</span></button>
+          <button type="button" class="dur-btn" data-sec="30">30s<br><span style="font-size:0.72rem;color:var(--muted);">Largo</span></button>
+        </div>
+      </div>
+
+      <!-- Música para el video: tema local o pista rítmica integrada + crédito de plataforma -->
+      <div style="text-align:left; margin-top:10px; background:#0b1218; border:1px solid var(--border); border-radius:12px; padding:10px 12px;">
+        <label class="fl" style="margin-bottom:6px;">Elegir Tema Musical para el Video</label>
+        <div style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+          <label class="btn btn-green btn-sm" style="cursor:pointer; flex-shrink:0;">
+            Elegir tema (.mp3 / audio)
+            <input type="file" id="input-video-music" accept="audio/*" hidden />
+          </label>
+          <select id="select-preset-beat" style="padding:8px 10px; font-size:0.86rem;">
+            <option value="none">Sin pista integrada (solo audio elegido o mudo)</option>
+            <option value="ride_groove">Base Ruta / MTB (Ritmo constante)</option>
+            <option value="chill_trail">Amanecer en Sendero (Melodía suave)</option>
+            <option value="pulse_sprint">Subida / Sprint (Pulso energético)</option>
+          </select>
+        </div>
+        <input type="text" id="input-track-title" placeholder="Título del tema / artista para mostrar en el video" style="padding:8px 10px; font-size:0.88rem;" />
+        <div class="music-apps-row" id="music-platform-btns">
+          <button type="button" class="music-app-btn" data-plat="spotify">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="#1DB954"><circle cx="12" cy="12" r="10"/><path d="M16.5 16.2c-.2.3-.6.4-.9.2-2.5-1.5-5.6-1.9-9.3-1-.4.1-.7-.1-.8-.5-.1-.4.1-.7.5-.8 4-.9 7.5-.5 10.3 1.2.3.2.4.6.2.9zm1.3-2.9c-.3.4-.8.5-1.2.3-2.8-1.7-7.1-2.2-10.4-1.2-.4.1-.9-.1-1-.6-.1-.4.1-.9.6-1 3.8-1.1 8.5-.6 11.7 1.4.4.2.5.7.3 1.1zm.1-3C14.5 8.3 9 8.1 5.8 9.1c-.5.2-1.1-.1-1.2-.6-.2-.5.1-1.1.6-1.2 3.7-1.1 9.8-.9 13.7 1.4.5.3.6.9.3 1.4-.3.4-.9.5-1.3.2z" fill="#000"/></svg>
+            Spotify
+          </button>
+          <button type="button" class="music-app-btn" data-plat="ytmusic">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="#FF0000"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6.2" fill="none" stroke="#fff" stroke-width="1.4"/><polygon points="10.3,9.2 15.2,12 10.3,14.8" fill="#fff"/></svg>
+            YT Music
+          </button>
+          <button type="button" class="music-app-btn active" data-plat="none">
+            Sin logo
+          </button>
+        </div>
+        <div id="music-name" style="font-size:0.78rem; color:var(--muted); margin-top:6px;">
+          Elegí un archivo de música del equipo, una pista integrada o un tema de Spotify/YT Music.
+        </div>
+      </div>
+
+      <div style="display:flex; flex-direction:column; gap:9px; margin-top:12px;">
+        <button class="btn btn-green" id="btn-gen-video">Grabar Video 3D (.webm)</button>
+        <button class="btn btn-amber" id="btn-gen-img">Descargar Tarjeta PNG (9:16)</button>
+        <button class="btn btn-dark" id="btn-share-wa">Compartir texto por WhatsApp</button>
+      </div>
+      <p id="video-status" style="font-size:0.88rem; color:var(--green); margin-top:8px; font-weight:700;"></p>
+    </div>
+  </div>
+
+  <!-- MODAL: NUEVA PARADA / COMERCIO -->
+  <div class="modal-bg" id="modal-spot">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Agregar Parada o Comercio</h3>
+        <button class="btn btn-dark btn-sm" onclick="closeModal('modal-spot')">✕</button>
+      </div>
+      <form id="form-spot" style="display:flex; flex-direction:column; gap:12px;">
+        <div><label class="fl">Nombre *</label><input type="text" id="s-name" required placeholder="Ej: Parrilla El Tala" /></div>
+        <div>
+          <label class="fl">Categoría</label>
+          <select id="s-cat">
+            <option>Parrilla / Fogón</option>
+            <option>Almacén / Comida</option>
+            <option>Bicicletería</option>
+            <option>Agua / Sombra</option>
+            <option>Camping / Recreo</option>
+          </select>
+        </div>
+        <div>
+          <label class="fl">Zona / Localidad</label>
+          <input type="text" id="s-zone" placeholder="Ej: Berazategui / Brandsen" />
+        </div>
+        <div><label class="fl">Descripción</label><textarea id="s-desc" rows="3"></textarea></div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+          <div><label class="fl">WhatsApp (opcional)</label><input type="text" id="s-phone" placeholder="54911..." /></div>
+          <div><label class="fl">Coordenadas GPS</label>
+            <div style="display:flex; gap:5px;">
+              <input type="text" id="s-coords" placeholder="lat, lon" />
+              <button type="button" class="btn btn-dark btn-sm" id="btn-spot-gps">GPS</button>
+            </div>
+          </div>
+        </div>
+        <label style="display:flex; align-items:center; gap:10px; font-size:0.96rem; color:#fcd34d; font-weight:700;">
+          <input type="checkbox" id="s-sponsor" style="width:20px; height:20px;" /> Comercio Destacado / Aliado
+        </label>
+        <button type="submit" class="btn btn-green">Guardar Lugar</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: BACKUP -->
+  <div class="modal-bg" id="modal-backup">
+    <div class="modal">
+      <div class="modal-head">
+        <h3>Respaldo y Compartir Offline</h3>
+        <button class="btn btn-dark btn-sm" onclick="closeModal('modal-backup')">✕</button>
+      </div>
+      <p style="font-size:0.96rem; color:var(--muted); margin-bottom:14px; line-height:1.5;">
+        Exportá tus salidas realizadas, rutas planificadas y paradas en un archivo <code>.json</code> para compartirlo por WhatsApp con el grupo o hacer copia en Drive.
+      </p>
+      <div style="display:flex; flex-direction:column; gap:10px;">
+        <button class="btn btn-green" id="btn-export-json">Exportar Todo (.json)</button>
+        <label class="btn btn-dark" style="cursor:pointer;">
+          Importar Backup (.json)
+          <input type="file" id="input-import-json" accept=".json,application/json" hidden />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const KEY_RIDES = "wac_wild_rides_v2";
+    const KEY_PLANS = "wac_wild_plans_v2";
+    const KEY_SPOTS = "wac_wild_spots_v2";
+    const KEY_CHK = "wac_wild_chk_v2";
+    const KEY_LIVE = "wac_wild_live_session_v2";
+
+    const DEFAULT_SPOTS = [
+      {
+        id: 1,
+        name: "Parque Pereyra Iraola — Sector Fogones",
+        cat: "Parrilla / Fogón",
+        zone: "Berazategui / Villa Elisa",
+        desc: "Mucha sombra, mesas y parrillas libres para hacer asado al mediodía. Llevar carbón y agua potable.",
+        phone: "",
+        coords: "-34.8465, -58.1342",
+        sponsor: false
+      },
+      {
+        id: 2,
+        name: "Parador Rural Ejemplo (Espacio Sponsor)",
+        cat: "Almacén / Comida",
+        zone: "Zona Rural",
+        desc: "Empanadas caseras, agua fría gratis para ciclistas, inflador de pie y estacionamiento seguro de bicicletas.",
+        phone: "",
+        coords: "-34.8520, -58.1480",
+        sponsor: true
+      }
+    ];
+
+    const MECH_GUIDES = [
+      {
+        title: "Pinchadura en ruta (cambio rápido de cámara)",
+        cat: "Ruedas",
+        tools: "Palancas plásticas, cámara de repuesto, inflador",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><circle cx="70" cy="55" r="38" stroke="#475569" stroke-width="10"/><circle cx="70" cy="55" r="38" stroke="#22c55e" stroke-width="2" stroke-dasharray="6 5"/><circle cx="70" cy="55" r="8" fill="#f8fafc"/><path d="M116 42 L152 26" stroke="#f97316" stroke-width="6" stroke-linecap="round"/><text x="160" y="31" fill="#fdba74" font-size="11" font-weight="bold">Palanca</text><path d="M98 76 L112 88" stroke="#ef4444" stroke-width="3" stroke-linecap="round"/><text x="118" y="92" fill="#fca5a5" font-size="11" font-weight="bold">Revisar espina</text></svg>`,
+        steps: [
+          "Poné la cadena en el piñón más chico antes de sacar la rueda trasera.",
+          "Destaloná solo UN costado de la cubierta con palancas plásticas (nunca destornilladores metálicos).",
+          "Pasá la mano suavemente por adentro de la cubierta para retirar la espina o vidrio.",
+          "Inflá apenas la cámara nueva para que tome forma, meté primero la válvula y taloná sin pellizcarla."
+        ]
+      },
+      {
+        title: "Cubierta rajada / tajo lateral (parche de emergencia)",
+        cat: "Ruedas",
+        tools: "Billete doblado, envoltorio de barrita o trozo de cámara vieja",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><path d="M25 82 Q130 15 235 82" stroke="#475569" stroke-width="16" stroke-linecap="round"/><path d="M118 42 L144 50" stroke="#ef4444" stroke-width="4" stroke-linecap="round"/><rect x="108" y="54" width="44" height="22" rx="4" fill="#22c55e" stroke="#fff" stroke-width="1.5"/><text x="130" y="69" fill="#052e16" font-size="10" font-weight="bold" text-anchor="middle">BILLETE</text><text x="130" y="98" fill="#cbd5e1" font-size="11" text-anchor="middle">Entre la cubierta rajada y la cámara</text></svg>`,
+        steps: [
+          "Si la cubierta tiene un corte grande y la cámara se asoma como un globo, va a volver a explotar al inflar.",
+          "Doblá un billete (los de papel resistente o polímero van perfecto) o un envoltorio grueso de barrita energética.",
+          "Colocalo por el lado INTERNO de la cubierta tapando el tajo, poné la cámara adentro e inflá a presión moderada para llegar a casa."
+        ]
+      },
+      {
+        title: "Pinchadura en Tubeless (colocación de tarugo / mecha)",
+        cat: "Ruedas",
+        tools: "Aguja punzón, tarugo (mecha) y CO2 o inflador",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><path d="M25 84 Q130 48 235 84" stroke="#475569" stroke-width="14" stroke-linecap="round"/><rect x="115" y="14" width="30" height="12" rx="3" fill="#22c55e"/><line x1="130" y1="26" x2="130" y2="74" stroke="#f8fafc" stroke-width="3"/><path d="M124 44 L136 66" stroke="#f97316" stroke-width="5" stroke-linecap="round"/><text x="148" y="48" fill="#fdba74" font-size="11" font-weight="bold">Insertar mecha</text><text x="148" y="62" fill="#94a3b8" font-size="10">y girar 1/4</text></svg>`,
+        steps: [
+          "Girás la rueda para que el pinchazo quede hacia abajo así el líquido sellador intenta taparlo solo.",
+          "Si sigue perdiendo, enhebrá un tarugo en la aguja e insertalo derecho en el agujero dejando 1 cm afuera.",
+          "Retirá la aguja despacio en línea recta sin sacar la mecha, inflá y girá la rueda para que el líquido selle."
+        ]
+      },
+      {
+        title: "Corte de cadena en el campo (eslabón rápido)",
+        cat: "Transmisión",
+        tools: "Cortacadena y eslabón rápido (Missing Link) de tus velocidades",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><rect x="26" y="42" width="54" height="26" rx="13" stroke="#94a3b8" stroke-width="4"/><rect x="180" y="42" width="54" height="26" rx="13" stroke="#94a3b8" stroke-width="4"/><rect x="92" y="38" width="76" height="34" rx="16" fill="rgba(249,115,22,0.22)" stroke="#f97316" stroke-width="4"/><circle cx="110" cy="55" r="5" fill="#fff"/><circle cx="150" cy="55" r="5" fill="#fff"/><path d="M84 22 L116 22 M176 22 L144 22" stroke="#22c55e" stroke-width="3" stroke-linecap="round"/><text x="130" y="96" fill="#86efac" font-size="11" font-weight="bold" text-anchor="middle">Trabar pisando el pedal con freno apretado</text></svg>`,
+        steps: [
+          "Con el cortacadena, sacá el perno del eslabón roto hasta dejar dos extremos internos limpios.",
+          "Pasá la cadena correctamente por las roldanas de la pata de cambio y uní ambos extremos con el eslabón rápido.",
+          "Dejá el eslabón en la parte superior de la cadena, frená la rueda trasera y pisá fuerte el pedal hasta oír el 'clic'."
+        ]
+      },
+      {
+        title: "Cadena trabada ('chupada') o llena de barro",
+        cat: "Transmisión",
+        tools: "Manos limpias o ramita / trapo y agua de caramañola",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><circle cx="95" cy="55" r="34" stroke="#64748b" stroke-width="6" stroke-dasharray="8 4"/><line x1="95" y1="55" x2="220" y2="48" stroke="#cbd5e1" stroke-width="6" stroke-linecap="round"/><path d="M115 72 C135 76 140 60 128 52" stroke="#ef4444" stroke-width="4" stroke-linecap="round"/><path d="M150 78 L186 78" stroke="#22c55e" stroke-width="3.5" stroke-linecap="round"/><polygon points="186,73 196,78 186,83" fill="#22c55e"/><text x="148" y="96" fill="#86efac" font-size="11" font-weight="bold">Empujar pata y tirar atrás</text></svg>`,
+        steps: [
+          "NO sigas pedaleando hacia adelante porque podés doblar el plato o rayar el cuadro.",
+          "Bajate, empujá con una mano la pata trasera hacia adelante para aflojar la tensión de la cadena.",
+          "Con la otra mano destrabá la cadena girando suavemente la biela hacia atrás y limpiá el barro seco con un chorro de agua."
+        ]
+      },
+      {
+        title: "Pata de cambio doblada o cambios que saltan",
+        cat: "Transmisión",
+        tools: "Regulador de cable (en manubrio) o cortacadena si se rompió el fusible",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><circle cx="75" cy="36" r="18" stroke="#94a3b8" stroke-width="4"/><line x1="75" y1="54" x2="96" y2="88" stroke="#f97316" stroke-width="5" stroke-linecap="round"/><circle cx="84" cy="68" r="6" fill="#22c55e"/><circle cx="96" cy="88" r="6" fill="#22c55e"/><rect x="150" y="34" width="60" height="22" rx="6" stroke="#22c55e" stroke-width="3"/><text x="180" y="49" fill="#fff" font-size="10" font-weight="bold" text-anchor="middle">TENSOR</text><text x="180" y="76" fill="#cbd5e1" font-size="10" text-anchor="middle">1/4 vuelta por vez</text></svg>`,
+        steps: [
+          "Si la pata se golpeó hacia adentro y roza los rayos, NO uses los 2 piñones más grandes hasta volver.",
+          "Si los cambios saltan solos sin golpe, girá el tensor del shifter de a 1/4 de vuelta: antihorario tensa (sube mejor), horario afloja (baja mejor).",
+          "Si se partió el fusible (puntera), podés quitar la pata, acortar la cadena y dejarla fija en un piñón intermedio (single speed) para regresar."
+        ]
+      },
+      {
+        title: "Freno a disco rozando continuamente",
+        cat: "Frenos",
+        tools: "Llave Allen 5 mm (multiherramienta)",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><circle cx="90" cy="55" r="36" stroke="#94a3b8" stroke-width="4"/><circle cx="90" cy="55" r="22" stroke="#475569" stroke-width="2" stroke-dasharray="4 4"/><rect x="116" y="34" width="24" height="42" rx="5" fill="#1e293b" stroke="#f97316" stroke-width="3"/><circle cx="128" cy="42" r="3" fill="#22c55e"/><circle cx="128" cy="68" r="3" fill="#22c55e"/><text x="152" y="48" fill="#86efac" font-size="11" font-weight="bold">1. Aflojar 2 Allen</text><text x="152" y="65" fill="#fdba74" font-size="11" font-weight="bold">2. Apretar freno</text><text x="152" y="82" fill="#cbd5e1" font-size="11" font-weight="bold">3. Ajustar parejo</text></svg>`,
+        steps: [
+          "Primero verificá que la rueda esté bien derecha en el cuadro (aflojá el cierre rápido apoyando la bici en el piso y volvelo a cerrar).",
+          "Si sigue rozando: aflojá apenas media vuelta los 2 tornillos Allen que sujetan el caliper.",
+          "Apretá fuerte la maneta de freno para centrar las pastillas y, sin soltarla, volvé a ajustar los dos tornillos de a poco."
+        ]
+      },
+      {
+        title: "Rayo cortado o rueda descentrada",
+        cat: "Ruedas",
+        tools: "Llave de rayos (opcional) o solo tus manos",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><circle cx="85" cy="55" r="38" stroke="#64748b" stroke-width="5"/><circle cx="85" cy="55" r="6" fill="#fff"/><line x1="85" y1="55" x2="112" y2="28" stroke="#94a3b8" stroke-width="2"/><line x1="85" y1="55" x2="122" y2="55" stroke="#94a3b8" stroke-width="2"/><path d="M85 55 L106 48 Q112 42 108 35" stroke="#f97316" stroke-width="3" stroke-linecap="round"/><text x="142" y="48" fill="#fdba74" font-size="11" font-weight="bold">Enroscar rayo suelto</text><text x="142" y="65" fill="#cbd5e1" font-size="10">al rayo vecino sano</text></svg>`,
+        steps: [
+          "Nunca dejes un rayo cortado colgando porque se puede enganchar en la pata de cambio o el disco.",
+          "Enroscalo firmemente alrededor del rayo vecino sano para inmovilizarlo por completo.",
+          "Si la llanta se torció y roza el cuadro, aflojá media vuelta los 2 rayos vecinos del lado opuesto al corte solo lo justo para volver."
+        ]
+      },
+      {
+        title: "Manubrio torcido o juego de dirección flojo",
+        cat: "Dirección",
+        tools: "Llave Allen 4 mm y 5 mm",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><rect x="95" y="34" width="24" height="58" rx="4" fill="#1e293b" stroke="#94a3b8" stroke-width="2.5"/><rect x="85" y="24" width="44" height="10" rx="3" fill="#22c55e"/><rect x="119" y="40" width="48" height="22" rx="6" fill="#1e293b" stroke="#f97316" stroke-width="3"/><text x="180" y="32" fill="#86efac" font-size="11" font-weight="bold">1° Tapa superior</text><text x="180" y="55" fill="#fdba74" font-size="11" font-weight="bold">2° Laterales stem</text></svg>`,
+        steps: [
+          "Si al frenar adelante sentís un 'golpecito' en el manubrio, tiene juego la dirección.",
+          "Aflojá primero los 2 tornillos laterales del stem (potencia) y alineá el manubrio con la rueda.",
+          "Ajustá suavemente el tornillo central de la tapa superior hasta que desaparezca el juego (sin trabar el giro), y recién ahí volvé a apretar los 2 laterales."
+        ]
+      },
+      {
+        title: "Pedal o biela floja en plena salida",
+        cat: "Transmisión",
+        tools: "Llave Allen 6/8 mm o llave plana 15 mm",
+        svg: `<svg viewBox="0 0 260 110" fill="none"><circle cx="80" cy="55" r="14" stroke="#94a3b8" stroke-width="4"/><line x1="80" y1="55" x2="155" y2="55" stroke="#f8fafc" stroke-width="8" stroke-linecap="round"/><rect x="148" y="44" width="32" height="22" rx="4" fill="#f97316"/><path d="M164 26 Q180 26 184 38" stroke="#22c55e" stroke-width="3" fill="none"/><text x="130" y="96" fill="#86efac" font-size="11" font-weight="bold" text-anchor="middle">Ambos pedales ajustan girando hacia ADELANTE</text></svg>`,
+        steps: [
+          "Si sentís la biela floja, frená de inmediato: rodar así barre el cuadrante o las estrías del eje.",
+          "Ajustá el tornillo central de la biela (Allen 8 mm) o los 2 tornillos laterales si es eje hueco (Hollowtech).",
+          "Regla fácil para pedales: tanto el derecho como el izquierdo se AJUSTAN girando la llave hacia la rueda delantera."
+        ]
+      }
+    ];
+
+    const CHECKLIST_ITEMS = [
+      "Casco y guantes",
+      "Cámara de repuesto (rodado y válvula correctos)",
+      "Parches, solución y palancas saca-cubiertas",
+      "Inflador de mano revisado (o garrafa CO2)",
+      "Multiherramienta + cortacadena + eslabón rápido",
+      "Tarugos tubeless / billete de emergencia por rajadura",
+      "Caramañolas llenas y algo dulce",
+      "DNI, obra social y contacto de emergencia",
+      "Luces cargadas + celular con batería al 100%",
+      "Presión de cubiertas y cadena lubricada"
+    ];
+
+    let rides = JSON.parse(localStorage.getItem(KEY_RIDES) || "[]");
+    let plans = JSON.parse(localStorage.getItem(KEY_PLANS) || "[]");
+    let spots = JSON.parse(localStorage.getItem(KEY_SPOTS) || "null") || DEFAULT_SPOTS;
+    let chkState = JSON.parse(localStorage.getItem(KEY_CHK) || "{}");
+
+    const saveRides = () => localStorage.setItem(KEY_RIDES, JSON.stringify(rides));
+    const savePlans = () => localStorage.setItem(KEY_PLANS, JSON.stringify(plans));
+    const saveSpots = () => localStorage.setItem(KEY_SPOTS, JSON.stringify(spots));
+    const saveChk = () => localStorage.setItem(KEY_CHK, JSON.stringify(chkState));
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 2600);
+    }
+    const openModal = id => document.getElementById(id).classList.add("open");
+    const closeModal = id => document.getElementById(id).classList.remove("open");
+    function todayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    }
+
+    // ====== LEAFLET MAP + ROUTE PLANNER ======
+    let map, currentTileLayer, routePolyline, guidePolyline, planPolyline, bikeMarker;
+    let activeLayerKey = "osm";
+    let poiMarkers = [];
+    let planMarkers = [];
+    let isPlanning = false;
+    let planPoints = [];
+    let planKm = 0;
+    let activeFollowingPlanId = null;
+
+    const TILE_URLS = {
+      osm: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      sat: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      topo: "https://tile.opentopomap.org/{z}/{x}/{y}.png",
+      dark: "https://basemaps.cartocdn.com/dark_all/{z}/{x}/{y}.png"
+    };
+
+    const TILE_LAYERS = {
+      osm: () => L.tileLayer(TILE_URLS.osm, { maxZoom: 19, attribution: "&copy; OpenStreetMap" }),
+      sat: () => L.tileLayer(TILE_URLS.sat, { maxZoom: 19, attribution: "&copy; Esri Satélite" }),
+      topo: () => L.tileLayer(TILE_URLS.topo, { maxZoom: 17, attribution: "&copy; OpenTopoMap" }),
+      dark: () => L.tileLayer(TILE_URLS.dark, { maxZoom: 19, attribution: "&copy; CARTO" })
+    };
+
+    const bikeIcon = L.divIcon({
+      className: "",
+      html: `<div class="bike-marker-wrap"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="18.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/></svg></div>`,
+      iconSize: [42, 42],
+      iconAnchor: [21, 21]
+    });
+
+    function initMap() {
+      map = L.map("map", { zoomControl: false, attributionControl: true }).setView([-34.81, -58.16], 13);
+      currentTileLayer = TILE_LAYERS.osm().addTo(map);
+      guidePolyline = L.polyline([], { color: "#f97316", weight: 5, dashArray: "10 8", opacity: 0.9 }).addTo(map);
+      planPolyline = L.polyline([], { color: "#f97316", weight: 4, dashArray: "7 6", opacity: 0.95 }).addTo(map);
+      routePolyline = L.polyline([], { color: "#22c55e", weight: 5, opacity: 0.95 }).addTo(map);
+
+      map.on("click", (e) => {
+        if (!isPlanning) return;
+        const { lat, lng: lon } = e.latlng;
+        planPoints.push({ lat, lon });
+        redrawPlanTrack();
+      });
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          const { latitude: lat, longitude: lon } = pos.coords;
+          map.setView([lat, lon], 15);
+          updateBikeMarker(lat, lon);
+        }, () => {}, { enableHighAccuracy: true, timeout: 8000 });
+      }
+    }
+
+    function setMapLayer(key) {
+      activeLayerKey = key;
+      if (currentTileLayer) map.removeLayer(currentTileLayer);
+      currentTileLayer = TILE_LAYERS[key]().addTo(map);
+      document.querySelectorAll(".layer-opt").forEach(b => {
+        const active = b.dataset.layer === key;
+        b.classList.toggle("active", active);
+        b.querySelectorAll("span")[1].textContent = active ? "●" : "";
+      });
+      document.getElementById("layer-popover").classList.remove("open");
+    }
+
+    function updateBikeMarker(lat, lon) {
+      if (!bikeMarker) bikeMarker = L.marker([lat, lon], { icon: bikeIcon }).addTo(map);
+      else bikeMarker.setLatLng([lat, lon]);
+    }
+    function clearPOIMarkers() { poiMarkers.forEach(m => map.removeLayer(m)); poiMarkers = []; }
+    function addPOIMarkerOnMap(lat, lon, label) {
+      if (!lat || !lon) return;
+      const m = L.circleMarker([lat, lon], { radius: 8, fillColor: "#f59e0b", color: "#fff", weight: 2, fillOpacity: 1 })
+        .addTo(map).bindPopup(`<strong>${label}</strong>`);
+      poiMarkers.push(m);
+    }
+
+    // Route Planner Functions
+    function redrawPlanTrack() {
+      planMarkers.forEach(m => map.removeLayer(m));
+      planMarkers = [];
+      planKm = 0;
+      for (let i = 1; i < planPoints.length; i++) {
+        planKm += haversine(planPoints[i-1].lat, planPoints[i-1].lon, planPoints[i].lat, planPoints[i].lon);
+      }
+      planPolyline.setLatLngs(planPoints.map(p => [p.lat, p.lon]));
+      planPoints.forEach((p, idx) => {
+        const m = L.circleMarker([p.lat, p.lon], {
+          radius: idx === 0 || idx === planPoints.length - 1 ? 8 : 5,
+          fillColor: idx === 0 ? "#22c55e" : "#f97316",
+          color: "#fff", weight: 2, fillOpacity: 1
+        }).addTo(map);
+        planMarkers.push(m);
+      });
+      document.getElementById("plan-km-live").textContent = `${planKm.toFixed(2)} km (${planPoints.length} pts)`;
+    }
+
+    function openPlannerMode() {
+      switchView("gps");
+      isPlanning = true;
+      planPoints = [];
+      redrawPlanTrack();
+      document.getElementById("planner-bar").classList.add("open");
+      document.getElementById("bottom-sheet").classList.add("collapsed");
+      showToast("Tocá puntos en el mapa para trazar la ruta");
+    }
+
+    function closePlannerMode() {
+      isPlanning = false;
+      planPoints = [];
+      redrawPlanTrack();
+      document.getElementById("planner-bar").classList.remove("open");
+      document.getElementById("bottom-sheet").classList.remove("collapsed");
+    }
+
+    function followPlanOnMap(planId) {
+      const p = plans.find(x => x.id === planId);
+      if (!p || !p.points || p.points.length < 2) return showToast("Este plan no tiene trazado");
+      activeFollowingPlanId = p.id;
+      switchView("gps");
+      guidePolyline.setLatLngs(p.points.map(pt => [pt.lat, pt.lon]));
+      document.getElementById("guide-banner-text").textContent = `Guía: ${p.title} (${parseFloat(p.km).toFixed(1)} km)`;
+      document.getElementById("guide-banner").classList.add("open");
+      setTimeout(() => {
+        map.invalidateSize();
+        map.fitBounds(guidePolyline.getBounds(), { padding: [45, 45] });
+      }, 100);
+      showToast("Ruta cargada como guía — tocá Iniciar para grabar");
+    }
+
+    function clearGuideTrack() {
+      activeFollowingPlanId = null;
+      guidePolyline.setLatLngs([]);
+      document.getElementById("guide-banner").classList.remove("open");
+    }
+
+    // ====== GPS TRACKER WITH PAUSE + CLEAN RESET AFTER FINALIZAR ======
+    let watchId = null, wakeLock = null, timerInt = null;
+    let wakeLockEnabled = true;
+    let isRecording = false;
+    let isPaused = false;
+    let startTime = null;
+    let activeMs = 0;
+    let lastActiveTick = null;
+    let livePoints = [], livePOIs = [], liveKm = 0;
+
+    function haversine(lat1, lon1, lat2, lon2) {
+      const R = 6371;
+      const dLat = (lat2 - lat1) * Math.PI / 180;
+      const dLon = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+      return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+    }
+
+    function fmtDuration(ms) {
+      const s = Math.max(0, Math.floor(ms / 1000));
+      return `${String(Math.floor(s/3600)).padStart(2,"0")}:${String(Math.floor((s%3600)/60)).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`;
+    }
+
+    function getCurrentActiveMs() {
+      if (!isRecording) return activeMs;
+      if (isPaused || !lastActiveTick) return activeMs;
+      return activeMs + (Date.now() - lastActiveTick);
+    }
+
+    function getCurrentTotalMs() {
+      if (!startTime) return 0;
+      return Date.now() - startTime;
+    }
+
+    function resetLiveMetricsAndMap() {
+      livePoints = [];
+      livePOIs = [];
+      liveKm = 0;
+      startTime = null;
+      activeMs = 0;
+      lastActiveTick = null;
+      isRecording = false;
+      isPaused = false;
+      routePolyline.setLatLngs([]);
+      clearPOIMarkers();
+      document.getElementById("gps-km").textContent = "0.00";
+      document.getElementById("gps-time-mov").textContent = "00:00:00";
+      document.getElementById("gps-time-tot").textContent = "Total 00:00:00";
+      document.getElementById("gps-spd").textContent = "0.0";
+      document.getElementById("lock-km").textContent = "0.00";
+      document.getElementById("lock-time-mov").textContent = "00:00:00";
+      document.getElementById("lock-time-tot").textContent = "Total 00:00:00";
+      document.getElementById("lock-spd").textContent = "0.0";
+      document.getElementById("btn-stop-gps").disabled = true;
+      document.getElementById("btn-stop-gps").style.opacity = "0.45";
+      updateStartPauseBtnUI();
+    }
+
+    function updateStartPauseBtnUI() {
+      const btn = document.getElementById("btn-start-pause");
+      const badge = document.getElementById("gps-badge-text");
+      const lockStatus = document.getElementById("lock-status-txt");
+      if (!isRecording) {
+        btn.className = "btn btn-green";
+        btn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg> Iniciar`;
+        badge.textContent = "Listo para rodar";
+        badge.classList.remove("paused");
+        lockStatus.textContent = "PANTALLA BLOQUEADA";
+        lockStatus.classList.remove("paused");
+      } else if (isPaused) {
+        btn.className = "btn btn-green";
+        btn.innerHTML = `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg> Reanudar`;
+        badge.textContent = "❚❚ En pausa";
+        badge.classList.add("paused");
+        lockStatus.textContent = "❚❚ GRABACIÓN EN PAUSA";
+        lockStatus.classList.add("paused");
+      } else {
+        btn.className = "btn btn-amber";
+        btn.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4" width="4" height="16"/><rect x="14" y="4" width="4" height="16"/></svg> Pausar`;
+        badge.textContent = "● Grabando recorrido...";
+        badge.classList.remove("paused");
+        lockStatus.textContent = "● GRABANDO EN RUTA";
+        lockStatus.classList.remove("paused");
+      }
+    }
+
+    function syncLiveStatsUI(spdVal) {
+      const kmStr = liveKm.toFixed(2);
+      const movStr = fmtDuration(getCurrentActiveMs());
+      const totStr = fmtDuration(getCurrentTotalMs());
+      document.getElementById("gps-km").textContent = kmStr;
+      document.getElementById("lock-km").textContent = kmStr;
+      document.getElementById("gps-time-mov").textContent = movStr;
+      document.getElementById("gps-time-tot").textContent = `Total ${totStr}`;
+      document.getElementById("lock-time-mov").textContent = movStr;
+      document.getElementById("lock-time-tot").textContent = totStr;
+      if (spdVal !== undefined) {
+        const sStr = isPaused ? "0.0" : spdVal.toFixed(1);
+        document.getElementById("gps-spd").textContent = sStr;
+        document.getElementById("lock-spd").textContent = sStr;
+      }
+    }
+
+    function saveLiveSession() {
+      if (!isRecording) return;
+      try {
+        localStorage.setItem(KEY_LIVE, JSON.stringify({
+          startTime, activeMs: getCurrentActiveMs(), isPaused, liveKm, livePoints, livePOIs, activeFollowingPlanId
+        }));
+      } catch (e) {}
+    }
+    function clearLiveSession() { localStorage.removeItem(KEY_LIVE); }
+
+    async function requestWakeLock() {
+      if (wakeLockEnabled && "wakeLock" in navigator) {
+        try { wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+      }
+    }
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && isRecording) {
+        requestWakeLock();
+        syncLiveStatsUI();
+      }
+    });
+
+    function startGPS(resuming = false) {
+      if (!navigator.geolocation) return showToast("Tu dispositivo no soporta GPS");
+      if (!resuming) {
+        livePoints = []; livePOIs = []; liveKm = 0;
+        startTime = Date.now();
+        activeMs = 0;
+        isPaused = false;
+        routePolyline.setLatLngs([]);
+        clearPOIMarkers();
+      }
+      isRecording = true;
+      lastActiveTick = isPaused ? null : Date.now();
+      document.getElementById("btn-stop-gps").disabled = false;
+      document.getElementById("btn-stop-gps").style.opacity = "1";
+      updateStartPauseBtnUI();
+      syncLiveStatsUI(0);
+
+      requestWakeLock();
+      if (timerInt) clearInterval(timerInt);
+      timerInt = setInterval(() => syncLiveStatsUI(), 1000);
+
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+      watchId = navigator.geolocation.watchPosition(pos => {
+        const { latitude: lat, longitude: lon, speed } = pos.coords;
+        updateBikeMarker(lat, lon);
+        if (isPaused) {
+          syncLiveStatsUI(0);
+          return;
+        }
+        if (livePoints.length > 0) {
+          const prev = livePoints[livePoints.length - 1];
+          const d = haversine(prev.lat, prev.lon, lat, lon);
+          if (d < 0.005) return;
+          liveKm += d;
+        }
+        livePoints.push({ lat, lon, t: Date.now() });
+        routePolyline.addLatLng([lat, lon]);
+        map.panTo([lat, lon]);
+        syncLiveStatsUI(speed && speed > 0 ? speed * 3.6 : 0);
+        saveLiveSession();
+      }, () => showToast("Esperando señal GPS..."), { enableHighAccuracy: true, maximumAge: 3000, timeout: 15000 });
+    }
+
+    function togglePauseGPS() {
+      if (!isRecording) {
+        startGPS(false);
+        return;
+      }
+      if (!isPaused) {
+        activeMs = getCurrentActiveMs();
+        lastActiveTick = null;
+        isPaused = true;
+        showToast("Grabación en pausa (el tiempo total sigue)");
+      } else {
+        isPaused = false;
+        lastActiveTick = Date.now();
+        showToast("Grabación reanudada");
+      }
+      updateStartPauseBtnUI();
+      syncLiveStatsUI(0);
+      saveLiveSession();
+    }
+
+    // Hold snapshot of finished ride so Save Modal has it, while screen resets to 0!
+    let pendingRideSnapshot = null;
+
+    function stopGPS() {
+      const finalMov = fmtDuration(getCurrentActiveMs());
+      const finalTot = fmtDuration(getCurrentTotalMs());
+      const finalKm = liveKm.toFixed(2);
+      pendingRideSnapshot = {
+        points: livePoints.slice(),
+        pois: livePOIs.slice(),
+        layerKey: activeLayerKey
+      };
+
+      clearLiveSession();
+      if (watchId !== null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
+      if (timerInt) { clearInterval(timerInt); timerInt = null; }
+      if (wakeLock) { try { wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+      // Reset on-screen metrics & map track immediately to zero!
+      resetLiveMetricsAndMap();
+
+      // Pre-fill modal
+      document.getElementById("form-ride").reset();
+      document.getElementById("r-date").value = todayISO();
+      document.getElementById("r-km").value = finalKm;
+      document.getElementById("r-dur-mov").value = finalMov;
+      document.getElementById("r-dur-tot").value = finalTot;
+      document.getElementById("r-stop").value = pendingRideSnapshot.pois.map(p => p.label).join(", ");
+
+      if (activeFollowingPlanId) {
+        const pl = plans.find(x => x.id === activeFollowingPlanId);
+        if (pl) {
+          document.getElementById("r-title").value = pl.title;
+          document.getElementById("r-terrain").value = pl.terrain || "Mixto (Tierra / Asfalto)";
+          document.getElementById("r-diff").value = pl.diff || "Fácil / Recreativa";
+          if (pl.notes) document.getElementById("r-desc").value = pl.notes;
+        }
+      }
+      openModal("modal-save-ride");
+    }
+
+    function addLivePOI(typeLabel) {
+      const note = prompt(`Detalle para "${typeLabel}" (opcional):`, "") || "";
+      const last = livePoints[livePoints.length - 1] || (bikeMarker ? { lat: bikeMarker.getLatLng().lat, lon: bikeMarker.getLatLng().lng } : { lat: null, lon: null });
+      const label = note ? `${typeLabel}: ${note}` : typeLabel;
+      livePOIs.push({ lat: last.lat, lon: last.lon, label, km: liveKm.toFixed(1) });
+      addPOIMarkerOnMap(last.lat, last.lon, label);
+      saveLiveSession();
+      showToast("Parada marcada en el mapa");
+    }
+
+    // Export GPX
+    function exportTrackGPX(item) {
+      if (!item || !item.points || item.points.length < 2) return showToast("Sin trazado GPS");
+      const trkpts = item.points.map(p => `      <trkpt lat="${p.lat}" lon="${p.lon}"><time>${new Date(p.t || Date.now()).toISOString()}</time></trkpt>`).join("\n");
+      const wpts = (item.pois || []).filter(p => p.lat && p.lon).map(p => `  <wpt lat="${p.lat}" lon="${p.lon}"><name>${p.label.replace(/[<>&]/g,"")}</name></wpt>`).join("\n");
+      const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="WAC Wild" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${(item.title || "Ruta WAC Wild").replace(/[<>&]/g,"")}</name></metadata>
+${wpts}
+  <trk>
+    <name>${(item.title || "Ruta WAC Wild").replace(/[<>&]/g,"")}</name>
+    <trkseg>
+${trkpts}
+    </trkseg>
+  </trk>
+</gpx>`;
+      const blob = new Blob([gpx], { type: "application/gpx+xml" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `WAC_Wild_${item.date || todayISO()}.gpx`;
+      a.click();
+      showToast("Archivo .GPX exportado");
+    }
+    function exportRideGPX(id) { exportTrackGPX(rides.find(x => x.id === id)); }
+    function exportPlanGPX(id) { exportTrackGPX(plans.find(x => x.id === id)); }
+
+    document.getElementById("input-gpx").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const xml = new DOMParser().parseFromString(await f.text(), "text/xml");
+      const pts = Array.from(xml.querySelectorAll("trkpt")).map(el => ({
+        lat: parseFloat(el.getAttribute("lat")),
+        lon: parseFloat(el.getAttribute("lon")),
+        t: Date.now()
+      })).filter(p => !isNaN(p.lat) && !isNaN(p.lon));
+      if (pts.length < 2) return showToast("GPX sin recorrido válido");
+      livePoints = pts; liveKm = 0;
+      for (let i = 1; i < pts.length; i++) liveKm += haversine(pts[i-1].lat, pts[i-1].lon, pts[i].lat, pts[i].lon);
+      routePolyline.setLatLngs(pts.map(p => [p.lat, p.lon]));
+      updateBikeMarker(pts[pts.length - 1].lat, pts[pts.length - 1].lon);
+      map.fitBounds(routePolyline.getBounds(), { padding: [40, 40] });
+      document.getElementById("gps-km").textContent = liveKm.toFixed(2);
+      document.getElementById("gps-badge-text").textContent = `GPX cargado (${pts.length} pts)`;
+      document.getElementById("btn-stop-gps").disabled = false;
+      document.getElementById("btn-stop-gps").style.opacity = "1";
+      showToast(`GPX importado: ${liveKm.toFixed(2)} km`);
+      e.target.value = "";
+    });
+
+    // ====== SALIDAS REALIZADAS & PLANIFICADAS ======
+    let activeSalidasSeg = "done";
+    function switchSalidasSeg(seg) {
+      activeSalidasSeg = seg;
+      document.getElementById("seg-done").classList.toggle("active", seg === "done");
+      document.getElementById("seg-planned").classList.toggle("active", seg === "planned");
+      document.getElementById("rides-list").style.display = seg === "done" ? "block" : "none";
+      document.getElementById("plans-list").style.display = seg === "planned" ? "block" : "none";
+    }
+
+    function renderRidesAndPlans() {
+      const totalKm = rides.reduce((acc, r) => acc + (parseFloat(r.km) || 0), 0);
+      document.getElementById("total-summary").textContent = `${rides.length} salidas · ${totalKm.toFixed(1)} km acumulados`;
+      document.getElementById("seg-done").textContent = `Realizadas (${rides.length})`;
+      document.getElementById("seg-planned").textContent = `Por Realizar (${plans.length})`;
+
+      const box = document.getElementById("rides-list");
+      if (!rides.length) {
+        box.innerHTML = `<div class="card" style="text-align:center; color:var(--muted);">Sin salidas realizadas todavía. Grabá una en Mapa o marcá una planificada como realizada.</div>`;
+      } else {
+        box.innerHTML = rides.map(r => `
+          <div class="card">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div>
+                <strong style="font-size:1.12rem;">${r.title}</strong>
+                <div style="font-size:0.86rem; color:var(--muted); margin-top:3px;">
+                  ${r.date} · Grabado: <strong>${r.duration || '--'}</strong>${r.totalDuration && r.totalDuration !== r.duration ? ` · Total: ${r.totalDuration}` : ''}
+                </div>
+              </div>
+              <span class="tag tag-green" style="font-size:0.96rem;">${parseFloat(r.km || 0).toFixed(1)} km</span>
+            </div>
+            <div style="margin:9px 0;">
+              <span class="tag">${r.terrain}</span>
+              <span class="tag">${r.diff}</span>
+            </div>
+            ${r.stop ? `<div style="font-size:0.95rem; color:#fcd34d; margin-bottom:6px;"><strong>Paradas:</strong> ${r.stop}</div>` : ""}
+            ${r.desc ? `<p style="font-size:0.95rem; color:#dbe4ee; margin-bottom:12px;">${r.desc}</p>` : ""}
+            <div style="display:flex; gap:7px; flex-wrap:wrap;">
+              <button class="btn btn-green btn-sm" onclick="openShareModal(${r.id})">Video 3D / Tarjeta</button>
+              ${r.points && r.points.length > 1 ? `<button class="btn btn-dark btn-sm" onclick="viewRideOnMap(${r.id})">Ver en Mapa</button>` : ""}
+              ${r.points && r.points.length > 1 ? `<button class="btn btn-dark btn-sm" onclick="exportRideGPX(${r.id})">Exportar GPX</button>` : ""}
+              <button class="btn btn-dark btn-sm" onclick="shareRideWA(${r.id})">WhatsApp</button>
+              <button class="btn btn-dark btn-sm" style="color:#fca5a5;" onclick="delRide(${r.id})">Borrar</button>
+            </div>
+          </div>
+        `).join("");
+      }
+
+      const pBox = document.getElementById("plans-list");
+      if (!plans.length) {
+        pBox.innerHTML = `
+          <div class="card" style="text-align:center; color:var(--muted);">
+            <p style="margin-bottom:12px;">No tenés rutas planificadas todavía.</p>
+            <button class="btn btn-orange btn-sm" onclick="openPlannerMode()">+ Planificar Ruta en Mapa</button>
+          </div>`;
+      } else {
+        pBox.innerHTML = `<div style="margin-bottom:12px;"><button class="btn btn-orange btn-sm" style="width:100%;" onclick="openPlannerMode()">+ Planificar Nueva Ruta en Mapa</button></div>` + plans.map(p => `
+          <div class="card planned">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div>
+                <strong style="font-size:1.12rem;">${p.title}</strong>
+                <div style="font-size:0.86rem; color:var(--muted); margin-top:3px;">${p.date ? 'Fecha tentativa: ' + p.date : 'Sin fecha definida'}</div>
+              </div>
+              <span class="tag tag-orange" style="font-size:0.96rem;">${parseFloat(p.km || 0).toFixed(1)} km</span>
+            </div>
+            <div style="margin:9px 0;">
+              <span class="tag">${p.terrain}</span>
+              <span class="tag">${p.diff}</span>
+            </div>
+            ${p.notes ? `<p style="font-size:0.95rem; color:#dbe4ee; margin-bottom:12px;">${p.notes}</p>` : ""}
+            <div style="display:flex; gap:7px; flex-wrap:wrap;">
+              <button class="btn btn-orange btn-sm" onclick="followPlanOnMap(${p.id})">Seguir en Mapa</button>
+              <button class="btn btn-green btn-sm" onclick="markPlanAsDone(${p.id})">✓ Marcar Realizada</button>
+              ${p.points && p.points.length > 1 ? `<button class="btn btn-dark btn-sm" onclick="exportPlanGPX(${p.id})">Exportar GPX</button>` : ""}
+              <button class="btn btn-dark btn-sm" style="color:#fca5a5;" onclick="delPlan(${p.id})">Borrar</button>
+            </div>
+          </div>
+        `).join("");
+      }
+    }
+
+    function markPlanAsDone(planId) {
+      const p = plans.find(x => x.id === planId);
+      if (!p) return;
+      if (!confirm(`¿Pasar "${p.title}" a Salidas Realizadas?`)) return;
+      rides.unshift({
+        id: Date.now(),
+        title: p.title,
+        date: todayISO(),
+        km: p.km || "0",
+        duration: "--",
+        totalDuration: "--",
+        terrain: p.terrain || "Mixto (Tierra / Asfalto)",
+        diff: p.diff || "Fácil / Recreativa",
+        stop: "",
+        desc: p.notes || "",
+        points: (p.points || []).slice(),
+        pois: [],
+        layerKey: activeLayerKey
+      });
+      plans = plans.filter(x => x.id !== planId);
+      if (activeFollowingPlanId === planId) clearGuideTrack();
+      saveRides(); savePlans();
+      renderRidesAndPlans();
+      switchSalidasSeg("done");
+      showToast("Ruta pasada a Salidas Realizadas");
+    }
+
+    function delPlan(id) {
+      if (!confirm("¿Borrar esta ruta planificada?")) return;
+      plans = plans.filter(x => x.id !== id);
+      if (activeFollowingPlanId === id) clearGuideTrack();
+      savePlans(); renderRidesAndPlans();
+    }
+
+    function viewRideOnMap(id) {
+      const r = rides.find(x => x.id === id);
+      if (!r || !r.points || r.points.length < 2) return;
+      switchView("gps");
+      routePolyline.setLatLngs(r.points.map(p => [p.lat, p.lon]));
+      const last = r.points[r.points.length - 1];
+      updateBikeMarker(last.lat, last.lon);
+      clearPOIMarkers();
+      (r.pois || []).forEach(p => addPOIMarkerOnMap(p.lat, p.lon, p.label));
+      setTimeout(() => {
+        map.invalidateSize();
+        map.fitBounds(routePolyline.getBounds(), { padding: [40, 40] });
+      }, 100);
+      showToast(`Viendo: ${r.title}`);
+    }
+
+    function delRide(id) {
+      if (!confirm("¿Borrar esta salida?")) return;
+      rides = rides.filter(r => r.id !== id);
+      saveRides(); renderRidesAndPlans();
+    }
+
+    function shareRideWA(id) {
+      const r = rides.find(x => x.id === id);
+      if (!r) return;
+      const txt = [
+        `*WAC WILD — Ciclismo Salvaje & Rutas*`,
+        `Salida: ${r.title}`,
+        `Fecha: ${r.date} | Distancia: ${r.km} km`,
+        `Tiempo grabado: ${r.duration || '--'}${r.totalDuration && r.totalDuration !== r.duration ? ` (Total: ${r.totalDuration})` : ''}`,
+        `Terreno: ${r.terrain} (${r.diff})`,
+        r.stop ? `Paradas: ${r.stop}` : "",
+        r.desc ? `Notas: ${r.desc}` : ""
+      ].filter(Boolean).join("\n");
+      window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank");
+    }
+
+    // ====== 3D REAL MAP FLYOVER VIDEO (WIKILOC / GOOGLE MAPS PERSPECTIVE + CONSTANT DISTANCE SPEED + MUSIC CREDITS) ======
+    let activeShareRide = null;
+    let selectedMusicFile = null;
+    let selectedVideoDurationSec = 12;
+    let selectedMusicPlatform = "none";
+    let mapTileCache = null; // { canvas, z, x0, y0, tilesX, tilesY, minLat, maxLat, minLon, maxLon }
+    let cumulativeDistArr = [];
+
+    const logoImg = new Image();
+    logoImg.src = "./icon-512.png";
+
+    function lon2tileX(lon, z) { return ((lon + 180) / 360) * Math.pow(2, z); }
+    function lat2tileY(lat, z) {
+      const rad = lat * Math.PI / 180;
+      return ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * Math.pow(2, z);
+    }
+
+    // Build an offscreen high-res map canvas from the active tile layer (OSM / Satélite / Relieve / Oscuro)
+    async function prepareRealMapBackdrop(ride) {
+      mapTileCache = null;
+      const pts = ride.points || [];
+      if (pts.length < 2) return;
+
+      const lats = pts.map(p => p.lat), lons = pts.map(p => p.lon);
+      const minLat = Math.min(...lats), maxLat = Math.max(...lats);
+      const minLon = Math.min(...lons), maxLon = Math.max(...lons);
+      const midLat = (minLat + maxLat) / 2, midLon = (minLon + maxLon) / 2;
+      const span = Math.max(maxLat - minLat, maxLon - minLon, 0.002);
+
+      // High detail zoom (16-17 for short rides) so streets, trails and blocks look close and readable
+      let z = 16;
+      if (span > 0.25) z = 12;
+      else if (span > 0.10) z = 13;
+      else if (span > 0.04) z = 14;
+      else if (span > 0.015) z = 15;
+      else if (span > 0.005) z = 16;
+      else z = 17;
+
+      const cx = Math.floor(lon2tileX(midLon, z));
+      const cy = Math.floor(lat2tileY(midLat, z));
+      const x0 = cx - 2, y0 = cy - 2;
+      const grid = 4; // 4x4 tiles = 1024x1024 px
+      const off = document.createElement("canvas");
+      off.width = grid * 256;
+      off.height = grid * 256;
+      const octx = off.getContext("2d");
+      octx.fillStyle = "#101922";
+      octx.fillRect(0, 0, off.width, off.height);
+
+      const layerKey = ride.layerKey || activeLayerKey || "osm";
+      const tmpl = TILE_URLS[layerKey] || TILE_URLS.osm;
+
+      const loads = [];
+      for (let dx = 0; dx < grid; dx++) {
+        for (let dy = 0; dy < grid; dy++) {
+          const tx = x0 + dx, ty = y0 + dy;
+          const url = tmpl.replace("{z}", z).replace("{x}", tx).replace("{y}", ty);
+          loads.push(new Promise(resolve => {
+            const im = new Image();
+            im.crossOrigin = "anonymous";
+            im.onload = () => { octx.drawImage(im, dx * 256, dy * 256, 256, 256); resolve(true); };
+            im.onerror = () => resolve(false);
+            im.src = url;
+          }));
+        }
+      }
+      await Promise.all(loads);
+      mapTileCache = { canvas: off, z, x0, y0, size: grid * 256 };
+    }
+
+    // Build cumulative distance array so the rider advances at 100% CONSTANT SPEED regardless of GPS point density!
+    function buildConstantSpeedDistances(pts) {
+      cumulativeDistArr = [0];
+      let total = 0;
+      for (let i = 1; i < pts.length; i++) {
+        const d = haversine(pts[i-1].lat, pts[i-1].lon, pts[i].lat, pts[i].lon);
+        total += Math.max(d, 0.0001);
+        cumulativeDistArr.push(total);
+      }
+      return total;
+    }
+
+    function getInterpolatedSliceByProgress(pts, progress) {
+      if (pts.length < 2) return { slice: pts, tip: pts[0] || null };
+      const totalD = cumulativeDistArr[cumulativeDistArr.length - 1] || 1;
+      const targetD = totalD * Math.max(0, Math.min(1, progress));
+      if (targetD <= 0) return { slice: [pts[0]], tip: pts[0] };
+      if (targetD >= totalD) return { slice: pts.slice(), tip: pts[pts.length - 1] };
+
+      const slice = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        const dPrev = cumulativeDistArr[i - 1];
+        const dCurr = cumulativeDistArr[i];
+        if (dCurr <= targetD) {
+          slice.push(pts[i]);
+        } else {
+          const segLen = dCurr - dPrev;
+          const frac = segLen > 0 ? (targetD - dPrev) / segLen : 0;
+          const interp = {
+            lat: pts[i - 1].lat + (pts[i].lat - pts[i - 1].lat) * frac,
+            lon: pts[i - 1].lon + (pts[i].lon - pts[i - 1].lon) * frac
+          };
+          slice.push(interp);
+          return { slice, tip: interp };
+        }
+      }
+      return { slice, tip: pts[pts.length - 1] };
+    }
+
+    // Draw 3D tilted Google-Maps / Wikiloc perspective map + route + camera follow
+    function renderShareFrame3D(ride, progress = 1) {
+      const canvas = document.getElementById("share-canvas");
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+
+      ctx.fillStyle = "#0b1218";
+      ctx.fillRect(0, 0, W, H);
+
+      const pts = ride.points || [];
+      const { slice, tip } = getInterpolatedSliceByProgress(pts, progress);
+
+      if (pts.length >= 2 && mapTileCache && tip) {
+        // Camera follows the active rider tip during animation, then zooms out gently at the very end (last 12%)
+        const z = mapTileCache.z;
+        const tipPx = (lon2tileX(tip.lon, z) - mapTileCache.x0) * 256;
+        const tipPy = (lat2tileY(tip.lat, z) - mapTileCache.y0) * 256;
+
+        // Calculate route center for final overview reveal
+        const midPt = pts[Math.floor(pts.length / 2)];
+        const midPx = (lon2tileX(midPt.lon, z) - mapTileCache.x0) * 256;
+        const midPy = (lat2tileY(midPt.lat, z) - mapTileCache.y0) * 256;
+
+        // Tight close-up 3D camera following the rider with subtle smooth pull-back only at the final 6%
+        const overviewBlend = progress > 0.94 ? ((progress - 0.94) / 0.06) * 0.25 : 0;
+        const camX = tipPx * (1 - overviewBlend) + midPx * overviewBlend;
+        const camY = tipPy * (1 - overviewBlend) + midPy * overviewBlend;
+
+        // 3D Google Maps / Wikiloc close-range perspective: strong tilt & close zoom on streets/trails
+        const horizonY = 145;
+        const groundBottomY = 805;
+        const centerX = W / 2;
+        const focusScreenY = 535;
+        const zoomScale = 2.65 - overviewBlend * 0.45;
+
+        // Helper mapping map pixel (mx, my) -> 3D tilted screen coordinates (sx, sy)
+        const mapTo3D = (mx, my) => {
+          const dy = (my - camY) * zoomScale;
+          const dx = (mx - camX) * zoomScale;
+          // Perspective depth factor: closer to bottom = wider & larger, closer to horizon = narrower
+          const sy = focusScreenY + dy * 0.56;
+          const depthT = Math.max(0.05, Math.min(1.5, (sy - horizonY) / (groundBottomY - horizonY)));
+          const perspScale = 0.68 + depthT * 0.78;
+          return {
+            x: centerX + dx * perspScale,
+            y: sy,
+            scale: perspScale
+          };
+        };
+
+        // Render tilted real map strips so roads, green parks, rivers & labels tilt in 3D!
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(0, horizonY, W, groundBottomY - horizonY);
+        ctx.clip();
+
+        const stripH = 6;
+        for (let sy = horizonY; sy < groundBottomY; sy += stripH) {
+          const depthT = (sy - horizonY) / (groundBottomY - horizonY);
+          const perspScale = 0.68 + depthT * 0.78;
+          const srcY = camY + ((sy - focusScreenY) / 0.56) / zoomScale;
+          const srcH = (stripH / 0.56) / zoomScale;
+          const srcW = (W / perspScale) / zoomScale;
+          const srcX = camX - srcW / 2;
+          if (srcY >= 0 && srcY + srcH <= mapTileCache.size) {
+            ctx.drawImage(
+              mapTileCache.canvas,
+              Math.max(0, srcX), srcY,
+              Math.min(mapTileCache.size - Math.max(0, srcX), srcW), srcH,
+              0, sy, W, stripH + 1
+            );
+          }
+        }
+
+        // Atmospheric horizon mist (gives true Google Maps 3D depth at top edge)
+        const fog = ctx.createLinearGradient(0, horizonY, 0, horizonY + 130);
+        fog.addColorStop(0, "rgba(11, 18, 24, 0.96)");
+        fog.addColorStop(1, "rgba(11, 18, 24, 0)");
+        ctx.fillStyle = fog;
+        ctx.fillRect(0, horizonY, W, 130);
+
+        // Full planned/completed route faint preview line
+        ctx.strokeStyle = "rgba(249, 115, 22, 0.32)";
+        ctx.lineWidth = 5;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        pts.forEach((pt, idx) => {
+          const mx = (lon2tileX(pt.lon, z) - mapTileCache.x0) * 256;
+          const my = (lat2tileY(pt.lat, z) - mapTileCache.y0) * 256;
+          const p3 = mapTo3D(mx, my);
+          idx ? ctx.lineTo(p3.x, p3.y) : ctx.moveTo(p3.x, p3.y);
+        });
+        ctx.stroke();
+
+        // Active animated route shadow + vibrant orange/green Wikiloc-style track
+        ctx.strokeStyle = "rgba(0, 0, 0, 0.45)";
+        ctx.lineWidth = 11;
+        ctx.beginPath();
+        slice.forEach((pt, idx) => {
+          const mx = (lon2tileX(pt.lon, z) - mapTileCache.x0) * 256;
+          const my = (lat2tileY(pt.lat, z) - mapTileCache.y0) * 256;
+          const p3 = mapTo3D(mx, my);
+          idx ? ctx.lineTo(p3.x, p3.y + 6) : ctx.moveTo(p3.x, p3.y + 6);
+        });
+        ctx.stroke();
+
+        ctx.strokeStyle = "#f97316";
+        ctx.lineWidth = 7;
+        ctx.beginPath();
+        slice.forEach((pt, idx) => {
+          const mx = (lon2tileX(pt.lon, z) - mapTileCache.x0) * 256;
+          const my = (lat2tileY(pt.lat, z) - mapTileCache.y0) * 256;
+          const p3 = mapTo3D(mx, my);
+          idx ? ctx.lineTo(p3.x, p3.y) : ctx.moveTo(p3.x, p3.y);
+        });
+        ctx.stroke();
+
+        // Start pin (green)
+        const sMx = (lon2tileX(pts[0].lon, z) - mapTileCache.x0) * 256;
+        const sMy = (lat2tileY(pts[0].lat, z) - mapTileCache.y0) * 256;
+        const s3 = mapTo3D(sMx, sMy);
+        ctx.fillStyle = "#22c55e";
+        ctx.beginPath(); ctx.arc(s3.x, s3.y - 8, 8, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#fff"; ctx.lineWidth = 2.5; ctx.stroke();
+
+        // POI Pins along route
+        (ride.pois || []).forEach(poi => {
+          if (poi.lat && poi.lon) {
+            const pmx = (lon2tileX(poi.lon, z) - mapTileCache.x0) * 256;
+            const pmy = (lat2tileY(poi.lat, z) - mapTileCache.y0) * 256;
+            const pp = mapTo3D(pmx, pmy);
+            ctx.fillStyle = "#111827";
+            ctx.beginPath(); ctx.arc(pp.x, pp.y - 14, 11, 0, Math.PI * 2); ctx.fill();
+            ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 3; ctx.stroke();
+          }
+        });
+
+        // Moving cyclist beacon (blue/white dot like Wikiloc)
+        const tMx = (lon2tileX(tip.lon, z) - mapTileCache.x0) * 256;
+        const tMy = (lat2tileY(tip.lat, z) - mapTileCache.y0) * 256;
+        const t3 = mapTo3D(tMx, tMy);
+        ctx.fillStyle = "rgba(56, 189, 248, 0.35)";
+        ctx.beginPath(); ctx.arc(t3.x, t3.y, 18, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#0284c7";
+        ctx.beginPath(); ctx.arc(t3.x, t3.y, 9, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = "#ffffff"; ctx.lineWidth = 3.5; ctx.stroke();
+
+        ctx.restore();
+      } else {
+        ctx.fillStyle = "#94a3b8"; ctx.font = "bold 20px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText(pts.length >= 2 ? "Cargando mapa real..." : "Salida registrada manualmente", W/2, H/2);
+      }
+
+      // Top HUD Bar
+      ctx.fillStyle = "rgba(11, 18, 24, 0.88)";
+      ctx.beginPath(); ctx.roundRect(18, 18, W - 36, 112, 20); ctx.fill();
+      ctx.strokeStyle = "rgba(34, 197, 94, 0.45)"; ctx.lineWidth = 2; ctx.stroke();
+
+      if (logoImg.complete && logoImg.naturalWidth) {
+        ctx.save();
+        ctx.beginPath(); ctx.roundRect(32, 30, 88, 88, 14); ctx.clip();
+        ctx.drawImage(logoImg, 32, 30, 88, 88);
+        ctx.restore();
+      }
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#22c55e"; ctx.font = "800 15px sans-serif";
+      ctx.fillText("WAC WILD · RECORRIDO 3D", 136, 54);
+      ctx.fillStyle = "#ffffff"; ctx.font = "900 23px sans-serif";
+      ctx.fillText((ride.title || "Salida").slice(0, 23), 136, 85);
+      ctx.fillStyle = "#a3b3c6"; ctx.font = "600 14px sans-serif";
+      ctx.fillText(`${ride.date} · ${ride.diff || ''}`.slice(0, 34), 136, 110);
+
+      // Bottom HUD Bar (KM + Paradas + Music Platform Credit Badge)
+      const hasCredit = selectedMusicPlatform !== "none" || (document.getElementById("input-track-title").value || "").trim().length > 0;
+      const boxH = hasCredit ? 176 : 146;
+      const boxY = H - boxH - 18;
+      ctx.fillStyle = "rgba(11, 18, 24, 0.90)";
+      ctx.beginPath(); ctx.roundRect(18, boxY, W - 36, boxH, 20); ctx.fill();
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.28)"; ctx.lineWidth = 1.5; ctx.stroke();
+
+      const kmNow = (parseFloat(ride.km || 0) * progress).toFixed(2);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#22c55e"; ctx.font = "900 56px sans-serif";
+      ctx.fillText(`${kmNow} KM`, W/2, boxY + 64);
+
+      ctx.fillStyle = "#fdba74"; ctx.font = "700 16px sans-serif";
+      if (ride.stop) ctx.fillText(ride.stop.slice(0, 42), W/2, boxY + 96);
+
+      ctx.fillStyle = "#cbd5e1"; ctx.font = "600 14px sans-serif";
+      const timeLabel = ride.totalDuration && ride.totalDuration !== ride.duration
+        ? `${ride.duration || '--'} (Total ${ride.totalDuration})`
+        : (ride.duration || '--');
+      ctx.fillText(`${ride.terrain || ''} · ${timeLabel}`.slice(0, 48), W/2, boxY + 122);
+
+      // Music Platform Credit Badge inside Video Frame
+      if (hasCredit) {
+        const trackTxt = (document.getElementById("input-track-title").value || "").trim() || "Música en ruta";
+        const badgeY = boxY + 148;
+        ctx.save();
+        if (selectedMusicPlatform === "spotify") {
+          ctx.fillStyle = "#1DB954";
+          ctx.beginPath(); ctx.arc(W/2 - 115, badgeY - 5, 10, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = "#000"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(W/2 - 115, badgeY - 2, 6, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+          ctx.fillStyle = "#86efac"; ctx.font = "700 13px sans-serif"; ctx.textAlign = "left";
+          ctx.fillText(`Spotify · ${trackTxt}`.slice(0, 34), W/2 - 98, badgeY);
+        } else if (selectedMusicPlatform === "ytmusic") {
+          ctx.fillStyle = "#FF0000";
+          ctx.beginPath(); ctx.arc(W/2 - 115, badgeY - 5, 10, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = "#fff";
+          ctx.beginPath(); ctx.moveTo(W/2 - 118, badgeY - 9); ctx.lineTo(W/2 - 111, badgeY - 5); ctx.lineTo(W/2 - 118, badgeY - 1); ctx.fill();
+          ctx.fillStyle = "#fca5a5"; ctx.font = "700 13px sans-serif"; ctx.textAlign = "left";
+          ctx.fillText(`YouTube Music · ${trackTxt}`.slice(0, 34), W/2 - 98, badgeY);
+        } else {
+          ctx.fillStyle = "#94a3b8"; ctx.font = "700 13px sans-serif"; ctx.textAlign = "center";
+          ctx.fillText(`♪ ${trackTxt}`.slice(0, 40), W/2, badgeY);
+        }
+        ctx.restore();
+      }
+    }
+
+    async function openShareModal(id) {
+      activeShareRide = rides.find(r => r.id === id);
+      if (!activeShareRide) return;
+      document.getElementById("video-status").textContent = "Cargando mapa real en 3D...";
+      openModal("modal-share");
+      buildConstantSpeedDistances(activeShareRide.points || []);
+      await prepareRealMapBackdrop(activeShareRide);
+      document.getElementById("video-status").textContent = "";
+      renderShareFrame3D(activeShareRide, 1);
+    }
+
+    document.getElementById("input-video-music").addEventListener("change", (e) => {
+      selectedMusicFile = e.target.files[0] || null;
+      if (selectedMusicFile) {
+        document.getElementById("music-name").textContent = `Audio cargado: ${selectedMusicFile.name}`;
+        if (!document.getElementById("input-track-title").value) {
+          document.getElementById("input-track-title").value = selectedMusicFile.name.replace(/\.[^/.]+$/, "");
+        }
+      }
+      if (activeShareRide) renderShareFrame3D(activeShareRide, 1);
+    });
+
+    document.getElementById("input-track-title").addEventListener("input", () => {
+      if (activeShareRide) renderShareFrame3D(activeShareRide, 1);
+    });
+
+    // ====== SPOTS ======
+    let activeSpotCat = "Todos";
+    function renderSpots() {
+      const cats = ["Todos", "Parrilla / Fogón", "Almacén / Comida", "Bicicletería", "Agua / Sombra", "Camping / Recreo"];
+      document.getElementById("spot-filters").innerHTML = cats
+        .map(c => `<button class="chip ${c === activeSpotCat ? 'active' : ''}" onclick="activeSpotCat='${c}';renderSpots();">${c}</button>`).join("");
+      const q = (document.getElementById("spot-search").value || "").toLowerCase();
+      const list = spots
+        .filter(s => (activeSpotCat === "Todos" || s.cat === activeSpotCat) && (!q || `${s.name} ${s.zone} ${s.desc} ${s.cat}`.toLowerCase().includes(q)))
+        .sort((a, b) => (b.sponsor ? 1 : 0) - (a.sponsor ? 1 : 0));
+      const box = document.getElementById("spots-list");
+      box.innerHTML = list.map(s => `
+        <div class="card ${s.sponsor ? 'sponsor' : ''}">
+          <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+            <div>
+              <strong style="font-size:1.1rem;">${s.name}</strong>
+              <div style="font-size:0.88rem; color:var(--muted); margin-top:2px;">${s.zone || 'Sin zona'}</div>
+            </div>
+            ${s.sponsor ? '<span class="tag tag-gold">Destacado</span>' : ''}
+          </div>
+          <div style="margin:9px 0;"><span class="tag tag-green">${s.cat}</span></div>
+          ${s.desc ? `<p style="font-size:0.96rem; color:#dbe4ee; margin-bottom:12px;">${s.desc}</p>` : ''}
+          <div style="display:flex; gap:7px; flex-wrap:wrap;">
+            ${s.coords ? `<a class="btn btn-dark btn-sm" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(s.coords)}" target="_blank">Cómo llegar</a>` : ''}
+            ${s.phone ? `<a class="btn btn-green btn-sm" href="https://wa.me/${s.phone.replace(/[^0-9]/g,'')}" target="_blank">WhatsApp</a>` : ''}
+            <button class="btn btn-dark btn-sm" style="color:#fca5a5;" onclick="delSpot(${s.id})">Borrar</button>
+          </div>
+        </div>
+      `).join("") || `<div class="card" style="text-align:center; color:var(--muted);">Sin lugares con ese filtro.</div>`;
+    }
+    function delSpot(id) {
+      if (!confirm("¿Eliminar este lugar?")) return;
+      spots = spots.filter(s => s.id !== id);
+      saveSpots(); renderSpots();
+    }
+
+    // ====== MECANICA & CHECKLIST ======
+    function renderMech() {
+      const q = (document.getElementById("mech-search").value || "").toLowerCase();
+      const list = MECH_GUIDES.filter(m => !q || `${m.title} ${m.cat} ${m.tools} ${m.steps.join(" ")}`.toLowerCase().includes(q));
+      document.getElementById("mech-list").innerHTML = list.map(m => `
+        <details class="mech-item">
+          <summary><span>${m.title}</span><span class="tag tag-green">${m.cat}</span></summary>
+          <div class="mech-body">
+            <div class="mech-diagram">${m.svg}</div>
+            <div class="mech-tools">Herramientas: ${m.tools}</div>
+            <ol>${m.steps.map(s => `<li>${s}</li>`).join("")}</ol>
+          </div>
+        </details>
+      `).join("") || `<div class="card" style="text-align:center; color:var(--muted);">Sin resultados.</div>`;
+    }
+    function renderChecklist() {
+      document.getElementById("checklist-box").innerHTML = CHECKLIST_ITEMS.map((item, i) => `
+        <label class="check-item ${chkState[i] ? 'done' : ''}">
+          <input type="checkbox" ${chkState[i] ? 'checked' : ''} onchange="chkState[${i}]=this.checked;saveChk();renderChecklist();" />
+          <span>${item}</span>
+        </label>
+      `).join("");
+    }
+
+    function switchView(viewName) {
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === viewName));
+      document.querySelectorAll(".view").forEach(v => v.classList.toggle("active", v.id === `view-${viewName}`));
+      if (viewName === "gps" && map) setTimeout(() => map.invalidateSize(), 60);
+    }
+
+    // ====== INIT ======
+    document.addEventListener("DOMContentLoaded", () => {
+      initMap();
+
+      // Recover active GPS session if app was closed while switching apps
+      try {
+        const savedLive = JSON.parse(localStorage.getItem(KEY_LIVE) || "null");
+        if (savedLive && savedLive.startTime && Array.isArray(savedLive.livePoints)) {
+          startTime = savedLive.startTime;
+          activeMs = savedLive.activeMs || 0;
+          isPaused = !!savedLive.isPaused;
+          liveKm = savedLive.liveKm || 0;
+          livePoints = savedLive.livePoints;
+          livePOIs = savedLive.livePOIs || [];
+          activeFollowingPlanId = savedLive.activeFollowingPlanId || null;
+          routePolyline.setLatLngs(livePoints.map(p => [p.lat, p.lon]));
+          livePOIs.forEach(p => addPOIMarkerOnMap(p.lat, p.lon, p.label));
+          startGPS(true);
+          showToast("Recorrido en curso recuperado");
+        }
+      } catch (e) {}
+
+      document.querySelectorAll(".nav-btn").forEach(btn => {
+        btn.addEventListener("click", () => switchView(btn.dataset.view));
+      });
+      document.querySelectorAll(".seg-btn").forEach(btn => {
+        btn.addEventListener("click", () => switchSalidasSeg(btn.dataset.seg));
+      });
+
+      // Duration selector pills
+      document.querySelectorAll("#video-dur-options .dur-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#video-dur-options .dur-btn").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          selectedVideoDurationSec = parseInt(btn.dataset.sec, 10) || 12;
+        });
+      });
+
+      // Music platform credit buttons + deep link launcher
+      document.querySelectorAll("#music-platform-btns .music-app-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          document.querySelectorAll("#music-platform-btns .music-app-btn").forEach(b => b.classList.remove("active"));
+          btn.classList.add("active");
+          selectedMusicPlatform = btn.dataset.plat;
+          const qTrack = (document.getElementById("input-track-title").value || "").trim();
+          if (selectedMusicPlatform === "spotify") {
+            document.getElementById("music-name").textContent = qTrack
+              ? `Crédito Spotify activo ("${qTrack}"). Se abrió la búsqueda en Spotify.`
+              : "Crédito Spotify activo en el video. Escribí el nombre del tema o elegí un audio.";
+            const url = qTrack ? `https://open.spotify.com/search/${encodeURIComponent(qTrack)}` : "https://open.spotify.com";
+            window.open(url, "_blank");
+          } else if (selectedMusicPlatform === "ytmusic") {
+            document.getElementById("music-name").textContent = qTrack
+              ? `Crédito YT Music activo ("${qTrack}"). Se abrió la búsqueda en YT Music.`
+              : "Crédito YT Music activo en el video. Escribí el nombre del tema o elegí un audio.";
+            const url = qTrack ? `https://music.youtube.com/search?q=${encodeURIComponent(qTrack)}` : "https://music.youtube.com";
+            window.open(url, "_blank");
+          } else {
+            document.getElementById("music-name").textContent = "Sin logo de plataforma en el video.";
+          }
+          if (activeShareRide) renderShareFrame3D(activeShareRide, 1);
+        });
+      });
+
+      // Map FABs
+      document.getElementById("btn-layers").addEventListener("click", () => {
+        document.getElementById("layer-popover").classList.toggle("open");
+      });
+      document.querySelectorAll(".layer-opt").forEach(b => {
+        b.addEventListener("click", () => setMapLayer(b.dataset.layer));
+      });
+      document.getElementById("btn-center-gps").addEventListener("click", () => {
+        if (!navigator.geolocation) return showToast("Sin GPS");
+        navigator.geolocation.getCurrentPosition(pos => {
+          const { latitude: lat, longitude: lon } = pos.coords;
+          map.setView([lat, lon], 16);
+          updateBikeMarker(lat, lon);
+        }, () => showToast("Activá la ubicación del celular"));
+      });
+      document.getElementById("btn-wakelock-toggle").addEventListener("click", (e) => {
+        wakeLockEnabled = !wakeLockEnabled;
+        e.currentTarget.classList.toggle("active", wakeLockEnabled);
+        showToast(wakeLockEnabled ? "Pantalla siempre activa: ON" : "Pantalla siempre activa: OFF");
+      });
+      document.getElementById("btn-toggle-sheet").addEventListener("click", () => {
+        document.getElementById("bottom-sheet").classList.toggle("collapsed");
+      });
+
+      // Planner buttons
+      document.getElementById("btn-open-planner").addEventListener("click", openPlannerMode);
+      document.getElementById("btn-plan-undo").addEventListener("click", () => { planPoints.pop(); redrawPlanTrack(); });
+      document.getElementById("btn-plan-clear").addEventListener("click", () => { planPoints = []; redrawPlanTrack(); });
+      document.getElementById("btn-plan-close").addEventListener("click", closePlannerMode);
+      document.getElementById("btn-plan-save").addEventListener("click", () => {
+        if (planPoints.length < 2) return showToast("Marcá al menos 2 puntos en el mapa");
+        document.getElementById("form-plan").reset();
+        document.getElementById("p-km").value = planKm.toFixed(2);
+        openModal("modal-save-plan");
+      });
+      document.getElementById("btn-clear-guide").addEventListener("click", clearGuideTrack);
+
+      document.getElementById("form-plan").addEventListener("submit", (e) => {
+        e.preventDefault();
+        plans.unshift({
+          id: Date.now(),
+          title: document.getElementById("p-title").value.trim(),
+          km: document.getElementById("p-km").value || planKm.toFixed(2),
+          date: document.getElementById("p-date").value || "",
+          terrain: document.getElementById("p-terrain").value,
+          diff: document.getElementById("p-diff").value,
+          notes: document.getElementById("p-notes").value.trim(),
+          points: planPoints.slice()
+        });
+        savePlans();
+        closeModal("modal-save-plan");
+        closePlannerMode();
+        renderRidesAndPlans();
+        switchView("salidas");
+        switchSalidasSeg("planned");
+        showToast("Ruta guardada en Por Realizar");
+      });
+
+      // Pure black AMOLED slide-to-unlock
+      const lockOverlay = document.getElementById("lock-overlay");
+      const unlockSlider = document.getElementById("unlock-slider");
+      document.getElementById("btn-lock-screen").addEventListener("click", () => {
+        unlockSlider.value = 0;
+        updateStartPauseBtnUI();
+        syncLiveStatsUI();
+        lockOverlay.classList.add("open");
+      });
+      unlockSlider.addEventListener("input", () => {
+        if (parseInt(unlockSlider.value, 10) >= 92) {
+          lockOverlay.classList.remove("open");
+          unlockSlider.value = 0;
+          showToast("Pantalla desbloqueada");
+        }
+      });
+      unlockSlider.addEventListener("change", () => {
+        if (parseInt(unlockSlider.value, 10) < 92) unlockSlider.value = 0;
+      });
+
+      document.getElementById("btn-start-pause").addEventListener("click", togglePauseGPS);
+      document.getElementById("btn-stop-gps").addEventListener("click", stopGPS);
+
+      document.getElementById("btn-new-manual").addEventListener("click", () => {
+        pendingRideSnapshot = null;
+        document.getElementById("form-ride").reset();
+        document.getElementById("r-date").value = todayISO();
+        openModal("modal-save-ride");
+      });
+
+      document.getElementById("form-ride").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const snap = pendingRideSnapshot || { points: [], pois: [], layerKey: activeLayerKey };
+        rides.unshift({
+          id: Date.now(),
+          title: document.getElementById("r-title").value.trim(),
+          date: document.getElementById("r-date").value || todayISO(),
+          km: document.getElementById("r-km").value || "0",
+          duration: document.getElementById("r-dur-mov").value || "--",
+          totalDuration: document.getElementById("r-dur-tot").value || "--",
+          terrain: document.getElementById("r-terrain").value,
+          diff: document.getElementById("r-diff").value,
+          stop: document.getElementById("r-stop").value.trim(),
+          desc: document.getElementById("r-desc").value.trim(),
+          points: snap.points,
+          pois: snap.pois,
+          layerKey: snap.layerKey
+        });
+        pendingRideSnapshot = null;
+        if (activeFollowingPlanId) {
+          plans = plans.filter(x => x.id !== activeFollowingPlanId);
+          savePlans();
+          clearGuideTrack();
+        }
+        saveRides();
+        closeModal("modal-save-ride");
+        renderRidesAndPlans();
+        showToast("Salida guardada en Bitácora");
+      });
+
+      // PNG Card
+      document.getElementById("btn-gen-img").addEventListener("click", () => {
+        if (!activeShareRide) return;
+        renderShareFrame3D(activeShareRide, 1);
+        const a = document.createElement("a");
+        a.download = `WAC_Wild_3D_${activeShareRide.date}.png`;
+        a.href = document.getElementById("share-canvas").toDataURL("image/png");
+        a.click();
+        showToast("Tarjeta PNG descargada");
+      });
+
+      // 3D Real Map Video at Constant Distance-Interpolated Speed
+      document.getElementById("btn-gen-video").addEventListener("click", async () => {
+        if (!activeShareRide) return;
+        const canvas = document.getElementById("share-canvas");
+        const status = document.getElementById("video-status");
+        if (!canvas.captureStream || typeof MediaRecorder === "undefined") {
+          status.textContent = "Tu navegador no soporta grabación directa. Usá Tarjeta PNG.";
+          return;
+        }
+        const durMs = selectedVideoDurationSec * 1000;
+        status.textContent = `Grabando recorrido 3D en mapa real (${selectedVideoDurationSec}s)...`;
+
+        const videoStream = canvas.captureStream(30);
+        let combinedStream = videoStream;
+        let audioCtx = null, audioEl = null;
+
+        const presetBeat = document.getElementById("select-preset-beat").value;
+        let beatTimer = null;
+
+        if (selectedMusicFile) {
+          try {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            audioEl = new Audio(URL.createObjectURL(selectedMusicFile));
+            audioEl.crossOrigin = "anonymous";
+            const srcNode = audioCtx.createMediaElementSource(audioEl);
+            const dest = audioCtx.createMediaStreamDestination();
+            srcNode.connect(dest);
+            srcNode.connect(audioCtx.destination);
+            await audioEl.play();
+            combinedStream = new MediaStream([
+              ...videoStream.getVideoTracks(),
+              ...dest.stream.getAudioTracks()
+            ]);
+          } catch (err) {
+            status.textContent = `Grabando video 3D (${selectedVideoDurationSec}s)...`;
+          }
+        } else if (presetBeat && presetBeat !== "none") {
+          try {
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            const dest = audioCtx.createMediaStreamDestination();
+            const masterGain = audioCtx.createGain();
+            masterGain.gain.value = 0.22;
+            masterGain.connect(dest);
+
+            const notesMap = {
+              ride_groove: [110, 146.83, 164.81, 196.00, 146.83, 220.00],
+              chill_trail: [130.81, 164.81, 196.00, 246.94, 220.00, 196.00],
+              pulse_sprint: [146.83, 174.61, 220.00, 261.63, 293.66, 220.00]
+            };
+            const seq = notesMap[presetBeat] || notesMap.ride_groove;
+            const stepMs = presetBeat === "pulse_sprint" ? 240 : presetBeat === "chill_trail" ? 420 : 320;
+            let idxNote = 0;
+
+            const playStep = () => {
+              if (!audioCtx || audioCtx.state === "closed") return;
+              const osc = audioCtx.createOscillator();
+              const env = audioCtx.createGain();
+              osc.type = presetBeat === "chill_trail" ? "sine" : "triangle";
+              osc.frequency.value = seq[idxNote % seq.length];
+              idxNote++;
+              const tNow = audioCtx.currentTime;
+              env.gain.setValueAtTime(0.001, tNow);
+              env.gain.exponentialRampToValueAtTime(0.45, tNow + 0.03);
+              env.gain.exponentialRampToValueAtTime(0.001, tNow + (stepMs / 1000) * 0.85);
+              osc.connect(env);
+              env.connect(masterGain);
+              osc.start(tNow);
+              osc.stop(tNow + (stepMs / 1000));
+            };
+            playStep();
+            beatTimer = setInterval(playStep, stepMs);
+            if (!document.getElementById("input-track-title").value) {
+              const selEl = document.getElementById("select-preset-beat");
+              document.getElementById("input-track-title").value = selEl.options[selEl.selectedIndex].text;
+            }
+            combinedStream = new MediaStream([
+              ...videoStream.getVideoTracks(),
+              ...dest.stream.getAudioTracks()
+            ]);
+          } catch (e) {}
+        }
+
+        const chunks = [];
+        const rec = new MediaRecorder(combinedStream, { mimeType: "video/webm" });
+        rec.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+        rec.onstop = () => {
+          if (typeof beatTimer !== 'undefined' && beatTimer) { clearInterval(beatTimer); beatTimer = null; }
+          if (audioEl) { audioEl.pause(); URL.revokeObjectURL(audioEl.src); }
+          if (audioCtx) { audioCtx.close().catch(() => {}); }
+          const blob = new Blob(chunks, { type: "video/webm" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `WAC_Wild_3D_${activeShareRide.date}.webm`;
+          a.click();
+          status.textContent = `Video 3D (${selectedVideoDurationSec}s) descargado (.webm)`;
+          showToast("Video 3D descargado");
+        };
+
+        rec.start();
+        const t0 = performance.now();
+        function step(now) {
+          const p = Math.min(1, (now - t0) / durMs);
+          renderShareFrame3D(activeShareRide, p);
+          if (p < 1) requestAnimationFrame(step);
+          else setTimeout(() => rec.stop(), 800);
+        }
+        requestAnimationFrame(step);
+      });
+
+      document.getElementById("btn-share-wa").addEventListener("click", () => {
+        if (activeShareRide) shareRideWA(activeShareRide.id);
+      });
+
+      document.getElementById("btn-new-spot").addEventListener("click", () => {
+        document.getElementById("form-spot").reset(); openModal("modal-spot");
+      });
+      document.getElementById("btn-spot-gps").addEventListener("click", () => {
+        if (!navigator.geolocation) return showToast("Sin GPS");
+        navigator.geolocation.getCurrentPosition(pos => {
+          document.getElementById("s-coords").value = `${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)}`;
+          showToast("GPS capturado");
+        }, () => showToast("Sin señal GPS"));
+      });
+      document.getElementById("form-spot").addEventListener("submit", (e) => {
+        e.preventDefault();
+        spots.unshift({
+          id: Date.now(),
+          name: document.getElementById("s-name").value.trim(),
+          cat: document.getElementById("s-cat").value,
+          zone: document.getElementById("s-zone").value.trim(),
+          desc: document.getElementById("s-desc").value.trim(),
+          phone: document.getElementById("s-phone").value.trim(),
+          coords: document.getElementById("s-coords").value.trim(),
+          sponsor: document.getElementById("s-sponsor").checked
+        });
+        saveSpots(); closeModal("modal-spot"); renderSpots();
+        showToast("Lugar guardado");
+      });
+
+      document.getElementById("spot-search").addEventListener("input", renderSpots);
+      document.getElementById("mech-search").addEventListener("input", renderMech);
+      document.getElementById("btn-reset-chk").addEventListener("click", () => {
+        chkState = {}; saveChk(); renderChecklist(); showToast("Checklist reiniciada");
+      });
+
+      document.getElementById("btn-backup").addEventListener("click", () => openModal("modal-backup"));
+      document.getElementById("btn-export-json").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify({ rides, plans, spots }, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `WAC_Wild_Backup_${todayISO()}.json`;
+        a.click();
+        showToast("Backup descargado");
+      });
+      document.getElementById("input-import-json").addEventListener("change", async (e) => {
+        const f = e.target.files[0]; if (!f) return;
+        try {
+          const data = JSON.parse(await f.text());
+          if (Array.isArray(data.rides)) {
+            const ids = new Set(rides.map(r => r.id));
+            data.rides.forEach(r => { if (!ids.has(r.id)) rides.push(r); });
+            saveRides();
+          }
+          if (Array.isArray(data.plans)) {
+            const ids = new Set(plans.map(p => p.id));
+            data.plans.forEach(p => { if (!ids.has(p.id)) plans.push(p); });
+            savePlans();
+          }
+          if (Array.isArray(data.spots)) {
+            const ids = new Set(spots.map(s => s.id));
+            data.spots.forEach(s => { if (!ids.has(s.id)) spots.push(s); });
+            saveSpots(); renderSpots();
+          }
+          renderRidesAndPlans();
+          closeModal("modal-backup"); showToast("Datos importados");
+        } catch (err) { showToast("Archivo inválido"); }
+        e.target.value = "";
+      });
+
+      renderRidesAndPlans(); renderSpots(); renderMech(); renderChecklist();
+
+      if ("serviceWorker" in navigator) navigator.serviceWorker.register("./service-worker.js").catch(() => {});
+      let deferredPrompt = null;
+      const instBtn = document.getElementById("btn-install");
+      window.addEventListener("beforeinstallprompt", (e) => {
+        e.preventDefault(); deferredPrompt = e; instBtn.style.display = "inline-flex";
+      });
+      instBtn.addEventListener("click", async () => {
+        if (!deferredPrompt) return;
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        if (outcome === "accepted") instBtn.style.display = "none";
+        deferredPrompt = null;
+      });
+    });
+  </script>
+</body>
+</html>
